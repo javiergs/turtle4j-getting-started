@@ -1,15 +1,16 @@
 package examples;
 
+import examples.robot.CollisionDetector;
+import examples.robot.RobotIO;
+import examples.robot.SafeRobotIO;
 import examples.robot.SimRobotIO;
 import examples.robot.SimWorld;
 import java.awt.*;
-import java.awt.event.ActionEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import javax.swing.*;
 
@@ -21,59 +22,49 @@ public final class SimViewer {
     private SimViewer() { }
 
     public static void main(String[] args) throws Exception {
-        SimRobotIO robot = new SimRobotIO(SimWorld.defaultRoom());
+        boolean unsafe = List.of(args).contains("--unsafe");
+        SimRobotIO sim = new SimRobotIO(SimWorld.defaultRoom());
+        RobotIO driver = unsafe ? sim
+                : new SafeRobotIO(sim, new CollisionDetector(CollisionDetector.Config.defaults()));
         CountDownLatch closed = new CountDownLatch(1);
-        SwingUtilities.invokeAndWait(() -> open(robot, () -> {
-            robot.close();
+        SwingUtilities.invokeAndWait(() -> open(sim, driver, () -> {
+            driver.close();
             closed.countDown();
         }));
-        robot.start();
-        System.out.println("Mode: SIM " + robot.world().name() + " — arrow keys drive, space stops.");
+        sim.start();
+        System.out.println("Mode: SIM — " + driver.describe() + " — arrow keys drive, space stops.");
         closed.await();
     }
 
-    public static JFrame open(SimRobotIO robot, Runnable onClose) {
-        JFrame frame = new JFrame("SIM — world view (" + robot.world().name() + ")");
+    public static JFrame open(SimRobotIO sim, RobotIO driver, Runnable onClose) {
+        String hint = driver != null ? "arrow keys drive" : "view only";
+        JFrame frame = new JFrame("SIM — world view (" + sim.world().name() + ", " + hint + ")");
         frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-        WorldPanel panel = new WorldPanel(robot);
+        WorldPanel panel = new WorldPanel(sim, driver);
         frame.add(panel);
 
-        Set<String> held = new HashSet<>();
-        InputMap input = panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
-        ActionMap actions = panel.getActionMap();
-        for (String key : new String[] {"UP", "DOWN", "LEFT", "RIGHT"}) {
-            input.put(KeyStroke.getKeyStroke("pressed " + key), "press-" + key);
-            input.put(KeyStroke.getKeyStroke("released " + key), "release-" + key);
-            actions.put("press-" + key, action(() -> held.add(key)));
-            actions.put("release-" + key, action(() -> held.remove(key)));
+        Timer repaint = new Timer(50, event -> panel.repaint());
+        if (driver != null) {
+            DriveRobot.DriveKeys keys = new DriveRobot.DriveKeys(panel, driver, DRIVE_LINEAR, DRIVE_ANGULAR, () -> { });
+            keys.attach(frame, onClose);
+            keys.start();
+        } else {
+            frame.addWindowListener(new WindowAdapter() {
+                @Override public void windowClosed(WindowEvent event) {
+                    onClose.run();
+                }
+            });
         }
-        input.put(KeyStroke.getKeyStroke("pressed SPACE"), "stop");
-        actions.put("stop", action(held::clear));
-
-        Timer timer = new Timer(50, event -> {
-            double v = (held.contains("UP") ? DRIVE_LINEAR : 0) - (held.contains("DOWN") ? DRIVE_LINEAR : 0);
-            double w = (held.contains("LEFT") ? DRIVE_ANGULAR : 0) - (held.contains("RIGHT") ? DRIVE_ANGULAR : 0);
-            if (v != 0 || w != 0) robot.setVelocity(v, w);
-            else robot.stop();
-            panel.repaint();
-        });
-
         frame.addWindowListener(new WindowAdapter() {
-            @Override public void windowDeactivated(WindowEvent event) {
-                held.clear();
-            }
-
             @Override public void windowClosed(WindowEvent event) {
-                timer.stop();
-                robot.stop();
-                onClose.run();
+                repaint.stop();
             }
         });
 
         frame.pack();
         frame.setLocationByPlatform(true);
         frame.setVisible(true);
-        timer.start();
+        repaint.start();
         return frame;
     }
 
@@ -90,20 +81,14 @@ public final class SimViewer {
         g.setFont(old);
     }
 
-    private static AbstractAction action(Runnable body) {
-        return new AbstractAction() {
-            @Override public void actionPerformed(ActionEvent event) {
-                body.run();
-            }
-        };
-    }
-
     private static final class WorldPanel extends JPanel {
         private static final int MARGIN = 50;
         private final SimRobotIO robot;
+        private final RobotIO driver;
 
-        WorldPanel(SimRobotIO robot) {
+        WorldPanel(SimRobotIO robot, RobotIO driver) {
             this.robot = robot;
+            this.driver = driver;
             setPreferredSize(new Dimension(900, 650));
             setBackground(Color.WHITE);
         }
@@ -166,9 +151,20 @@ public final class SimViewer {
                         p.y(pose.y() + SimRobotIO.ROBOT_RADIUS * Math.sin(pose.theta())));
 
                 g.setColor(Color.DARK_GRAY);
-                g.drawString(String.format("Pose x=%.2f m  y=%.2f m  θ=%+.0f°%s   |   Arrows drive, Space stops, Grid: 1 m",
+                g.drawString(String.format("Pose x=%.2f m  y=%.2f m  θ=%+.0f°%s   |   Grid: 1 m",
                         pose.x(), pose.y(), Math.toDegrees(pose.theta()),
                         robot.isBumped() ? "   BUMPED" : ""), 15, 20);
+                if (driver instanceof SafeRobotIO safe) {
+                    g.drawString(safe.status().summary(), 15, 38);
+                    SafeRobotIO.Command c = safe.lastCommand();
+                    if (c.limited()) {
+                        g.setColor(new Color(200, 110, 0));
+                        g.drawString("Limited: " + c.reason(), 15, 56);
+                    }
+                } else if (driver != null) {
+                    g.setColor(new Color(200, 40, 40));
+                    g.drawString("Safety filter OFF (--unsafe)", 15, 38);
+                }
                 drawBadge(g, "SIM", SIM_COLOR, getWidth() - 12, 8);
             } finally {
                 g.dispose();

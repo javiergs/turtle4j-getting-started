@@ -1,14 +1,17 @@
 package examples;
 
+import examples.robot.CollisionDetector;
 import examples.robot.ReplayRobotIO;
 import examples.robot.RobotIO;
 import examples.robot.RosRobotIO;
+import examples.robot.SafeRobotIO;
 import examples.robot.SessionRecorder;
 import examples.robot.SimRobotIO;
 import examples.robot.SimWorld;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.geom.Arc2D;
 import java.awt.geom.Point2D;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -20,8 +23,13 @@ public class LiveScan {
     public static void main(String[] args) throws Exception {
         Options options = Options.parse(args);
 
+        CollisionDetector.Config zones = CollisionDetector.Config.defaults()
+                .withLidarOffsetDegrees(options.lidarOffset);
+        CollisionDetector display = new CollisionDetector(zones);
+        SimRobotIO sim = options.mode == Mode.SIM ? new SimRobotIO(SimWorld.defaultRoom()) : null;
+
         RobotIO robot = switch (options.mode) {
-            case SIM -> new SimRobotIO(SimWorld.defaultRoom());
+            case SIM -> new SafeRobotIO(sim, new CollisionDetector(zones));
             case REPLAY -> new ReplayRobotIO(Path.of(options.replay), options.speed, options.loop);
             case REAL -> RosRobotIO.connect(options.endpoint, options.scanTopic, "/cmd_vel_unstamped");
         };
@@ -38,7 +46,7 @@ public class LiveScan {
         SwingUtilities.invokeAndWait(() -> {
             JFrame frame = new JFrame(mode + " — Lidar live (" + source + ")");
             frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-            ScanPanel panel = new ScanPanel(mode);
+            ScanPanel panel = new ScanPanel(mode, zones);
             panelRef[0] = panel;
             frame.add(panel);
             frame.addWindowListener(new WindowAdapter() {
@@ -55,7 +63,7 @@ public class LiveScan {
             frame.pack();
             frame.setLocationRelativeTo(null);
             frame.setVisible(true);
-            if (robot instanceof SimRobotIO sim) SimViewer.open(sim, sim::stop);
+            if (sim != null) SimViewer.open(sim, robot, robot::stop);
         });
 
         robot.addScanListener(scan -> {
@@ -67,12 +75,13 @@ public class LiveScan {
                     nearest >= 0 ? scan.angle(nearest) : 0.0,
                     scan.frameId(),
                     source,
-                    recorder != null ? recorder.count() : -1);
+                    recorder != null ? recorder.count() : -1,
+                    display.update(scan));
             SwingUtilities.invokeLater(() -> panelRef[0].setFrame(f));
         });
 
         if (robot instanceof ReplayRobotIO replay) replay.start();
-        if (robot instanceof SimRobotIO sim) sim.start();
+        if (sim != null) sim.start();
 
         closed.await();
     }
@@ -95,6 +104,7 @@ public class LiveScan {
         String scanTopic = "/scan";
         String replay;
         double speed = 1.0;
+        double lidarOffset;
         boolean loop;
         boolean record;
 
@@ -111,6 +121,8 @@ public class LiveScan {
                     case "--sim" -> sim = true;
                     case "--replay" -> o.replay = requireValue(args, ++i, "--replay");
                     case "--speed" -> o.speed = Double.parseDouble(requireValue(args, ++i, "--speed"));
+                    case "--lidar-offset" -> o.lidarOffset =
+                            Double.parseDouble(requireValue(args, ++i, "--lidar-offset"));
                     default -> {
                         if (args[i].startsWith("--")) {
                             throw new IllegalArgumentException("Unknown option: " + args[i]);
@@ -144,9 +156,11 @@ public class LiveScan {
                          double nearestAngle,
                          String frameId,
                          String source,
-                         long recorded) {
+                         long recorded,
+                         CollisionDetector.Status zones) {
         static Frame empty() {
-            return new Frame(List.of(), Double.POSITIVE_INFINITY, 0.0, "", "waiting for scans…", -1);
+            return new Frame(List.of(), Double.POSITIVE_INFINITY, 0.0, "", "waiting for scans…", -1,
+                    CollisionDetector.Status.UNKNOWN);
         }
         boolean hasNearest() { return Double.isFinite(nearestDist); }
     }
@@ -154,10 +168,12 @@ public class LiveScan {
     private static final class ScanPanel extends JPanel {
         private static final double EXTENT = 4.0;
         private final Mode mode;
+        private final CollisionDetector.Config zones;
         private volatile Frame frame = Frame.empty();
 
-        ScanPanel(Mode mode) {
+        ScanPanel(Mode mode, CollisionDetector.Config zones) {
             this.mode = mode;
+            this.zones = zones;
             setPreferredSize(new Dimension(800, 800));
             setBackground(Color.WHITE);
         }
@@ -196,6 +212,8 @@ public class LiveScan {
                 g.drawString("+x", getWidth() - 30, centerY - 8);
                 g.drawString("+y", centerX + 8, 30);
 
+                drawZones(g, f.zones(), centerX, centerY, scale);
+
                 g.setColor(new Color(25, 100, 190));
                 for (Point2D.Double point : f.points()) {
                     int x = (int) Math.round(centerX + point.x * scale);
@@ -224,6 +242,7 @@ public class LiveScan {
                 g.setColor(Color.DARK_GRAY);
                 g.drawString("Live scan | " + f.points().size() + " points | Grid: 1 m | "
                         + readout + " | Frame: " + f.frameId(), 15, 20);
+                g.drawString(f.zones().summary(), 15, 38);
                 g.drawString("Source: " + f.source(), 15, getHeight() - 12);
                 SimViewer.drawBadge(g, mode.name(), mode.color, getWidth() - 12, 30);
 
@@ -235,6 +254,32 @@ public class LiveScan {
             } finally {
                 g.dispose();
             }
+        }
+
+        private void drawZones(Graphics2D g, CollisionDetector.Status status,
+                               int centerX, int centerY, double scale) {
+            double offsetDeg = Math.toDegrees(zones.lidarOffsetRad());
+            double outer = (zones.robotRadius() + zones.slowClearance()) * scale;
+            double stop = (zones.robotRadius() + zones.stopClearance()) * scale;
+            double body = zones.robotRadius() * scale;
+
+            for (CollisionDetector.Zone zone : CollisionDetector.Zone.values()) {
+                Color c = switch (status.levels().isEmpty() ? CollisionDetector.Level.SAFE : status.level(zone)) {
+                    case SAFE -> new Color(40, 170, 80, 45);
+                    case SLOW -> new Color(240, 160, 0, 90);
+                    case STOP -> new Color(220, 40, 40, 120);
+                };
+                g.setColor(c);
+                g.fill(new Arc2D.Double(centerX - outer, centerY - outer, 2 * outer, 2 * outer,
+                        zone.fromDeg - offsetDeg, zone.toDeg - zone.fromDeg, Arc2D.PIE));
+            }
+
+            g.setColor(new Color(220, 40, 40, 150));
+            g.drawOval((int) Math.round(centerX - stop), (int) Math.round(centerY - stop),
+                    (int) Math.round(2 * stop), (int) Math.round(2 * stop));
+            g.setColor(new Color(90, 90, 90, 160));
+            g.drawOval((int) Math.round(centerX - body), (int) Math.round(centerY - body),
+                    (int) Math.round(2 * body), (int) Math.round(2 * body));
         }
     }
 }
