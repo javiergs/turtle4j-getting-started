@@ -8,6 +8,7 @@ import examples.robot.RosRobotIO;
 import examples.robot.SafeRobotIO;
 import examples.robot.SimRobotIO;
 import examples.robot.SimWorld;
+import examples.robot.SlamMapper;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.geom.Ellipse2D;
@@ -17,7 +18,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.*;
 
 public final class MapViewer {
@@ -45,20 +45,22 @@ public final class MapViewer {
         RobotIO driver = filtered ? new SafeRobotIO(base, new CollisionDetector(zones)) : base;
 
         OccupancyGrid grid = new OccupancyGrid(RESOLUTION, MAP_SIZE, SimRobotIO.ROBOT_RADIUS);
-        AtomicReference<RobotIO.Pose> latestPose = new AtomicReference<>();
-        MapPanel panel = new MapPanel(o.mode, grid, driver, sim);
+        SlamMapper mapper = new SlamMapper(grid, zones.lidarOffsetRad(), !o.noMatch);
+        MapPanel panel = new MapPanel(o.mode, grid, mapper, driver);
 
         base.addPoseListener(pose -> {
-            latestPose.set(pose);
+            mapper.onPose(pose);
             panel.addOdomTrail(pose);
             if (sim != null) panel.addTrueTrail(sim.trueRelativePose());
         });
         driver.addScanListener(scan -> {
-            RobotIO.Pose pose = latestPose.get();
-            if (pose != null) grid.integrate(scan, pose, zones.lidarOffsetRad());
+            mapper.onScan(scan);
+            RobotIO.Pose mapPose = mapper.mapPose();
+            if (mapPose != null) panel.addMapTrail(mapPose);
         });
 
-        System.out.println("Mode: " + o.mode + " — " + driver.describe() + " — mapping from /odom + /scan");
+        System.out.println("Mode: " + o.mode + " — " + driver.describe() + " — mapping from /odom + /scan"
+                + (o.noMatch ? " (scan matching OFF)" : " with scan matching"));
 
         double linear = sim != null ? SIM_LINEAR : REAL_LINEAR;
         double angular = sim != null ? SIM_ANGULAR : REAL_ANGULAR;
@@ -70,7 +72,7 @@ public final class MapViewer {
             panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("pressed C"), "clear");
             panel.getActionMap().put("clear", new AbstractAction() {
                 @Override public void actionPerformed(ActionEvent event) {
-                    grid.clear();
+                    mapper.reset();
                     panel.clearTrails();
                 }
             });
@@ -90,19 +92,24 @@ public final class MapViewer {
     }
 
     private static final class MapPanel extends JPanel {
+        private static final Color ODOM = new Color(40, 90, 200);
+        private static final Color MAP = new Color(150, 50, 190);
+        private static final Color TRUTH = new Color(30, 150, 70);
+
         private final LiveScan.Mode mode;
         private final OccupancyGrid grid;
+        private final SlamMapper mapper;
         private final RobotIO driver;
-        private final SimRobotIO sim;
         private final List<RobotIO.Pose> odomTrail = new ArrayList<>();
+        private final List<RobotIO.Pose> mapTrail = new ArrayList<>();
         private final List<RobotIO.Pose> trueTrail = new ArrayList<>();
         private final BufferedImage image;
 
-        MapPanel(LiveScan.Mode mode, OccupancyGrid grid, RobotIO driver, SimRobotIO sim) {
+        MapPanel(LiveScan.Mode mode, OccupancyGrid grid, SlamMapper mapper, RobotIO driver) {
             this.mode = mode;
             this.grid = grid;
+            this.mapper = mapper;
             this.driver = driver;
-            this.sim = sim;
             this.image = new BufferedImage(grid.width(), grid.height(), BufferedImage.TYPE_INT_RGB);
             setPreferredSize(new Dimension(820, 820));
             setBackground(new Color(205, 205, 205));
@@ -116,8 +123,13 @@ public final class MapViewer {
             addIfMoved(trueTrail, pose);
         }
 
+        synchronized void addMapTrail(RobotIO.Pose pose) {
+            addIfMoved(mapTrail, pose);
+        }
+
         synchronized void clearTrails() {
             odomTrail.clear();
+            mapTrail.clear();
             trueTrail.clear();
         }
 
@@ -143,34 +155,53 @@ public final class MapViewer {
                 Projector p = new Projector(grid, left, top, cellPx);
 
                 List<RobotIO.Pose> odom;
+                List<RobotIO.Pose> map;
                 List<RobotIO.Pose> truth;
                 synchronized (this) {
                     odom = List.copyOf(odomTrail);
+                    map = List.copyOf(mapTrail);
                     truth = List.copyOf(trueTrail);
                 }
-                drawTrail(g, p, truth, new Color(30, 150, 70));
-                drawTrail(g, p, odom, new Color(40, 90, 200));
-                if (!truth.isEmpty()) drawRobot(g, p, truth.get(truth.size() - 1), new Color(30, 150, 70), false);
-                if (!odom.isEmpty()) drawRobot(g, p, odom.get(odom.size() - 1), new Color(40, 90, 200), true);
+                drawTrail(g, p, truth, TRUTH);
+                drawTrail(g, p, odom, ODOM);
+                if (mapper.matching()) drawTrail(g, p, map, MAP);
+                if (!truth.isEmpty()) drawRobot(g, p, last(truth), TRUTH, false);
+                if (!odom.isEmpty()) drawRobot(g, p, last(odom), ODOM, !mapper.matching());
+                if (mapper.matching() && !map.isEmpty()) drawRobot(g, p, last(map), MAP, true);
 
                 g.setColor(Color.DARK_GRAY);
-                String pose = odom.isEmpty() ? "waiting for /odom"
-                        : String.format("odom x=%.2f y=%.2f θ=%+.0f°", odom.get(odom.size() - 1).x(),
-                        odom.get(odom.size() - 1).y(), Math.toDegrees(odom.get(odom.size() - 1).theta()));
-                g.drawString(pose + "   scans=" + grid.scansIntegrated()
-                        + "   cell " + (int) Math.round(grid.resolution() * 100) + " cm   C clears", 15, 20);
-                if (!odom.isEmpty() && !truth.isEmpty()) {
-                    RobotIO.Pose o = odom.get(odom.size() - 1);
-                    RobotIO.Pose t = truth.get(truth.size() - 1);
-                    double headingErr = Math.toDegrees(Math.atan2(Math.sin(o.theta() - t.theta()), Math.cos(o.theta() - t.theta())));
-                    g.drawString(String.format("drift vs truth: %.2f m, %+.1f°   (blue = odom, green = truth)",
-                            o.distanceTo(t), headingErr), 15, 38);
+                RobotIO.Pose current = mapper.matching() && !map.isEmpty() ? last(map) : odom.isEmpty() ? null : last(odom);
+                String pose = current == null ? "waiting for /odom"
+                        : String.format("map x=%.2f y=%.2f θ=%+.0f°", current.x(), current.y(), Math.toDegrees(current.theta()));
+                String matching = mapper.matching()
+                        ? String.format("   matches %d ok / %d rejected", mapper.matched(), mapper.rejected())
+                        : "   matching OFF";
+                g.drawString(pose + "   scans=" + grid.scansIntegrated() + matching + "   C clears", 15, 20);
+                String legend = mapper.matching() ? "blue = odom, purple = scan-matched" : "blue = odom";
+                if (!truth.isEmpty()) {
+                    RobotIO.Pose t = last(truth);
+                    StringBuilder line = new StringBuilder("error vs truth:");
+                    if (!odom.isEmpty()) line.append(" odom ").append(error(last(odom), t));
+                    if (mapper.matching() && !map.isEmpty()) line.append("   matched ").append(error(last(map), t));
+                    g.drawString(line + "   (" + legend + ", green = truth)", 15, 38);
+                } else {
+                    g.drawString(legend, 15, 38);
                 }
                 if (driver instanceof SafeRobotIO safe) g.drawString(safe.status().summary(), 15, getHeight() - 12);
                 SimViewer.drawBadge(g, mode.name(), mode.color, getWidth() - 12, 8);
             } finally {
                 g.dispose();
             }
+        }
+
+        private static RobotIO.Pose last(List<RobotIO.Pose> trail) {
+            return trail.get(trail.size() - 1);
+        }
+
+        private static String error(RobotIO.Pose estimate, RobotIO.Pose truth) {
+            double heading = Math.toDegrees(Math.atan2(Math.sin(estimate.theta() - truth.theta()),
+                    Math.cos(estimate.theta() - truth.theta())));
+            return String.format("%.2f m %+.1f°", estimate.distanceTo(truth), heading);
         }
 
         private void renderGrid() {
@@ -234,6 +265,7 @@ public final class MapViewer {
         double speed = 1.0;
         double lidarOffset;
         boolean loop;
+        boolean noMatch;
         boolean unsafe;
 
         static Options parse(String[] args) {
@@ -248,6 +280,7 @@ public final class MapViewer {
                     case "--replay" -> o.replay = value(args, ++i, "--replay");
                     case "--speed" -> o.speed = Double.parseDouble(value(args, ++i, "--speed"));
                     case "--loop" -> o.loop = true;
+                    case "--no-match" -> o.noMatch = true;
                     case "--unsafe" -> o.unsafe = true;
                     case "--cmd" -> o.cmdTopic = value(args, ++i, "--cmd");
                     case "--lidar-offset" -> o.lidarOffset = Double.parseDouble(value(args, ++i, "--lidar-offset"));
