@@ -1,55 +1,41 @@
-# Getting Started with Turtle4J
+# Getting Started
 
-![Java 21+](https://img.shields.io/badge/Java-21%2B-blue)
-![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-green)
-[![Java CI](https://github.com/javiergs/turtle4j-getting-started/actions/workflows/java-ci.yml/badge.svg)](https://github.com/javiergs/turtle4j-getting-started/actions/workflows/java-ci.yml)
+[![Java 21+](https://img.shields.io/badge/Java-21%2B-blue)](https://adoptium.net/temurin/releases/?version=21)
+[![API version 1.1.0](https://img.shields.io/badge/API-1.1.0-green)](https://central.sonatype.com/artifact/com.javiergs/turtle4j/1.1.0)
+[![Java CI](https://github.com/javiergs/turtle4j-getting-started/actions/workflows/java-ci.yml/badge.svg?branch=main)](https://github.com/javiergs/turtle4j-getting-started/actions/workflows/java-ci.yml)
+[![Development Javadoc](https://img.shields.io/badge/docs-development%20Javadoc-blue)](https://javiergs.github.io/turtle4j-getting-started/javadoc/development/)
 
-**Turtle4J** is a Java library for communicating with ROS 2 through rosbridge WebSockets. Use this repository to learn topic discovery, subscriptions, and publishing with runnable Java examples and a Docker-based Turtlesim environment.
+Turtle4J is a Java 21 library for communicating with ROS 2 systems through a rosbridge WebSocket connection. It supports topic publishing, subscriptions, and runtime discovery of advertised ROS 2 interfaces.
 
-![TURTLE4J architecture overview](https://github.com/user-attachments/assets/5a4f43a3-5cac-453b-af49-83aa24428003)
+This repository provides four complementary resources: a **Docker-based simulator** for experimenting without physical hardware, an introduction to **ROS 2 fundamentals**, the **turtle4j Java library** for communicating with ROS 2 systems, and **turtle4j-mqtt-bridge** for connecting MQTT applications to ROS 2.
 
-> [!NOTE]
-> **Development status:** TURTLE4J 1.1.0 provides a Java client for communicating with ROS 2 through rosbridge and optional independent MQTT publish/subscribe. The Getting Started repository includes runnable Java examples and a Docker environment with ROS 2 Humble and Turtlesim 2D. The examples demonstrate connection, discovery, pose monitoring, and basic motion control. The Docker environment does not simulate a full TurtleBot 4, and successful execution in Turtlesim does not establish compatibility with or validation on physical TurtleBot 4 hardware.
+![Architecture](assets/turtle4j-architecture.png)
 
-## Requirements
+## 1. Need a ROS 2 simulator?
 
-- **Java 21+** and Maven
-- A ROS 2 system accessible through rosbridge (choose Option A or B below)
+The **Turtlesim Docker Environment** provides Ubuntu 22.04, ROS 2 Humble, Turtlesim 2D, rosbridge, a browser-accessible Linux desktop, and turtle4j-mqtt-bridge for MQTT communication. You do not need a physical robot or a separate ROS 2 installation.
 
-## Quick start
+**Docker package:**
 
-### 1. Choose your ROS 2 environment
-
-**Option A — Turtlesim 2D in Docker:** Run the included ROS 2 Humble, rosbridge, and Turtlesim desktop locally without a physical robot. Connect to `ws://localhost:9090`. [Setup instructions](docs/getting-started.md#option-a-turtlesim-in-docker).
-
-**Option B — Physical TurtleBot 4:** Connect through a reachable ROS 2 computer running rosbridge. Use `ws://<ROSBRIDGE_HOST_IP>:9090`. [Setup instructions](docs/getting-started.md#option-b-physical-turtlebot-4).
-
-Both options use the same Java API. For the complete configuration steps, see the **[Getting Started guide](docs/getting-started.md)**.
-
-### 2. Run your first Java example
-
-From the **repository root**, with rosbridge running:
-
-```bash
-mvn compile
-mvn exec:java -Dexec.mainClass=examples.ConnectRobot
+```text
+ghcr.io/javiergs/turtlesim-docker-environment:latest
 ```
 
-The example connects to rosbridge and prints the discovery status. To connect to a different ROS 2 system, supply the reachable rosbridge host:
+**[Set up the Docker simulator](docker/README.md)**
 
-```bash
-mvn exec:java -Dexec.mainClass=examples.ConnectRobot -Dexec.args=ws://ROBOT_IP:9090
-```
+Turtlesim is a simple 2D teaching simulator, not a full TurtleBot 4 simulator. You can later connect to a physical ROS 2 robot instead.
 
-For a remote robot, `localhost` means the computer running Java, not the robot. See the [physical TurtleBot 4 setup instructions](docs/getting-started.md).
+## 2. Want to learn ROS 2?
 
-### 3. Explore more examples
+Learn about **nodes, topics, and messages**, and practice ROS 2 terminal commands for discovering, publishing, and subscribing to topics.
 
-Ten ROS 2 examples cover connection, discovery, pose monitoring, velocity control, keyboard teleoperation, and feedback-based motion. See the [Java examples guide](docs/examples.md). MQTT is introduced separately after the ROS 2 exercises.
+**[Learn ROS 2 fundamentals](docs/ros2-basics.md)**
 
-## Install with Maven
+## 3. Want to develop Java applications?
 
-TURTLE4J 1.1.0 is published to Maven Central. The examples in this repository already declare:
+**turtle4j** is a Java library for communicating with ROS 2 systems through **rosbridge WebSockets** or **MQTT**. MQTT communication with ROS 2 requires an MQTT-to-ROS 2 bridge, such as **turtle4j-mqtt-bridge**. Start by connecting to Turtlesim, then adapt your application to the topics and capabilities of a physical robot such as TurtleBot 4.
+
+**Maven dependency:**
 
 ```xml
 <dependency>
@@ -59,30 +45,31 @@ TURTLE4J 1.1.0 is published to Maven Central. The examples in this repository al
 </dependency>
 ```
 
-## Examples
+**[Get started with the Turtle4J Java library](docs/getting-started.md)**
 
-Ten ROS 2 examples cover connection, discovery, pose monitoring, velocity control, keyboard teleoperation, and feedback-based motion. See the [Java examples guide](docs/examples.md). MQTT examples are introduced separately after the ROS 2 exercises.
+For runnable code, see the [Java examples](docs/examples.md), [API overview](docs/api-reference.md), and [Turtle4J development Javadoc](https://javiergs.github.io/turtle4j-getting-started/javadoc/development/).
 
-## API documentation
+## 4. Need MQTT communication with ROS 2?
 
-- [Turtle4J 1.1.0 JavaDoc](https://javiergs.github.io/turtle4j-getting-started/javadoc/1.1.0/) — published release
-- [Development JavaDoc](https://javiergs.github.io/turtle4j-getting-started/javadoc/development/) — evolving API documentation
+**turtle4j** supports MQTT publishing and subscribing, but ROS 2 nodes cannot directly receive messages from an MQTT broker. **turtle4j-mqtt-bridge** connects these systems through rosbridge, forwarding MQTT commands to simulated Turtlesim and publishing ROS 2 telemetry to MQTT subscribers.
 
-## Additional guides
+**[Learn about turtle4j-mqtt-bridge and MQTT](docs/turtlebridge.md)**
 
-- [Student Quick Start](docs/student-quick-start.md) — simulator-first onboarding and independent experiments
-- [Docker simulator setup](docker/README.md)
-- [ROS 2 and TurtleBot 4 setup](docs/getting-started.md)
+The bridge is included in the [Turtlesim Docker environment](docker/README.md), so no additional installation is required when using the simulator.
+
+It is also available as a [standalone Java 21 executable (v0.1.0)](https://github.com/javiergs/turtle4j-getting-started/releases/tag/bridge-v0.1.0). The standalone application is designed to run on Java 21-compatible systems, including Linux ARM64 devices such as the Raspberry Pi used by TurtleBot 4. You can follow the [standalone installation and verification guide](docs/turtlebridge-installation.md) to test the executable on your device.
+
+**Current status.** The standalone v0.1.0 JAR ran directly on a physical TurtleBot 4 Raspberry Pi (ARM64 `aarch64`, Ubuntu 24.04.4 LTS, OpenJDK 21, ROS 2 Jazzy). It forwarded `/battery_state` (`sensor_msgs/msg/BatteryState`) through local rosbridge to a remote MQTT subscriber. Odometry, LiDAR, and IMU forwarding remain unvalidated. Use only `ros_to_mqtt` mappings on physical robots. Physical-robot `mqtt_to_ros` mappings are prohibited. The v0.1.0 command path is limited to simulated Turtlesim.
+
+## Additional resources
+
+- [Physical TurtleBot 4 setup](docs/turtlebot4-setup.md)
 - [ROS 2 runtime discovery](docs/ros2-discovery.md)
-- [API overview](docs/api-reference.md)
+- [Developing new functionality with Turtle4J](docs/extending-turtle4j.md)
+- [MQTT publish/subscribe examples](docs/mqtt-example.md)
 
-## Troubleshooting
+## Feedback
 
-- **Connection refused:** Confirm the ROS 2 system and rosbridge are running and port `9090` is reachable.
-- **Wrong host:** For a remote ROS 2 system, `localhost` refers to the computer running Java, not the robot.
-- **No pose or scan messages:** Verify the topic exists and the simulator or robot publishes that topic.
-- **Build failure:** Check `mvn -version` for Java 21 and Maven dependency access.
+[Open an issue](https://github.com/javiergs/turtle4j-getting-started/issues/new/choose) to report an example bug, suggest a feature, or flag unclear documentation.
 
-## Robot safety
-
-Turtlesim is a 2D teaching simulator, not a full TurtleBot 4 simulation. Do not run motion examples unchanged on physical hardware. Follow the [ROS 2 and TurtleBot 4 setup guide](docs/getting-started.md) for hardware-specific precautions.
+For bugs, include the example or guide section, the command you ran, and what you expected and observed. Include your operating system and Java and Maven versions when relevant. For integration problems, include your ROS 2 distribution and the simulator or hardware you used.
