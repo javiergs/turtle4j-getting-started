@@ -9,56 +9,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/**
- * One robot, regardless of where its data comes from.
- *
- * Application code (viewers, collision detection, mapping) talks only to
- * this interface, so the same code runs against the physical TurtleBot 4
- * ({@link RosRobotIO}), a recorded session ({@link ReplayRobotIO}), or a
- * pure-Java simulator.
- *
- * Listeners are called on the implementation's own thread, never on the
- * Swing EDT. Hand results to the EDT with SwingUtilities.invokeLater.
- */
 public interface RobotIO extends AutoCloseable {
 
-    /** Registers a callback invoked for every incoming lidar scan. */
     void addScanListener(Consumer<Scan> listener);
 
-    /**
-     * Requests a body velocity.
-     *
-     * @param linear  forward speed in m/s (positive = forward)
-     * @param angular turn rate in rad/s (positive = counter-clockwise / left)
-     */
     void setVelocity(double linear, double angular);
 
-    /** Requests zero velocity. A request, not a safety guarantee. */
     default void stop() {
         setVelocity(0.0, 0.0);
     }
 
-    /** Short human-readable label, e.g. "ROS ws://..." or "Replay ...". */
     String describe();
 
     @Override
     void close();
 
-    /**
-     * One lidar scan, mirroring sensor_msgs/msg/LaserScan.
-     *
-     * Invalid beams (no return, out of range, non-numeric) are stored as NaN
-     * so beam indices, and therefore angles, stay aligned with the original
-     * message.
-     *
-     * @param stampMillis    sensor timestamp in epoch milliseconds
-     * @param frameId        coordinate frame of the scanner, e.g. rplidar_link
-     * @param angleMin       angle of beam 0 in radians (0 = +x, CCW positive)
-     * @param angleIncrement angle between consecutive beams in radians
-     * @param rangeMin       minimum valid distance in meters
-     * @param rangeMax       maximum valid distance in meters
-     * @param ranges         distance per beam in meters, NaN when invalid
-     */
     record Scan(long stampMillis,
                 String frameId,
                 double angleMin,
@@ -67,18 +32,15 @@ public interface RobotIO extends AutoCloseable {
                 double rangeMax,
                 double[] ranges) {
 
-        /** Angle of beam {@code i} in radians. */
         public double angle(int i) {
             return angleMin + i * angleIncrement;
         }
 
-        /** True when beam {@code i} holds a usable measurement. */
         public boolean isValid(int i) {
             double d = ranges[i];
             return Double.isFinite(d) && d >= rangeMin && d <= rangeMax;
         }
 
-        /** Valid returns as (x, y) meters in the scanner frame. */
         public List<Point2D.Double> points() {
             List<Point2D.Double> points = new ArrayList<>(ranges.length);
             for (int i = 0; i < ranges.length; i++) {
@@ -89,7 +51,6 @@ public interface RobotIO extends AutoCloseable {
             return points;
         }
 
-        /** Index of the closest valid beam, or -1 when no beam is valid. */
         public int nearestIndex() {
             int best = -1;
             for (int i = 0; i < ranges.length; i++) {
@@ -98,7 +59,6 @@ public interface RobotIO extends AutoCloseable {
             return best;
         }
 
-        /** Parses a rosbridge sensor_msgs/msg/LaserScan JSON message. */
         public static Scan fromJson(JsonNode msg) {
             JsonNode stamp = msg.path("header").path("stamp");
             long millis = stamp.path("sec").asLong() * 1000L
@@ -120,11 +80,6 @@ public interface RobotIO extends AutoCloseable {
                     ranges);
         }
 
-        /**
-         * Serializes back to the LaserScan JSON shape, so recordings made
-         * from any RobotIO (real or simulated) can be replayed identically.
-         * Non-finite ranges are written as null.
-         */
         public ObjectNode toJson() {
             JsonNodeFactory f = JsonNodeFactory.instance;
             ObjectNode msg = f.objectNode();

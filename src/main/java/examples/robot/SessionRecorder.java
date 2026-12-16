@@ -16,18 +16,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
-/**
- * Writes one session per launch to {@code <baseDir>/<yyyy-MM-dd_HHmmss>/session.jsonl}.
- *
- * Each line is one message:
- * <pre>{"t_ms": 1796000000000, "topic": "/scan", "msg": { ...LaserScan... }}</pre>
- * {@code t_ms} is the wall-clock time the message was received, used by
- * {@link ReplayRobotIO} to reproduce the original timing. The topic field
- * leaves room for /odom, /tf, etc. in the same file later.
- *
- * Writes happen on a dedicated background thread so neither the WebSocket
- * thread nor the Swing EDT ever blocks on disk.
- */
 public final class SessionRecorder implements AutoCloseable {
     public static final String FILE_NAME = "session.jsonl";
     private static final DateTimeFormatter FOLDER_FORMAT =
@@ -44,10 +32,8 @@ public final class SessionRecorder implements AutoCloseable {
     private final AtomicLong count = new AtomicLong();
     private volatile boolean closed;
 
-    /** Creates a new timestamped session folder under {@code baseDir}. */
     public SessionRecorder(Path baseDir) throws IOException {
         Path candidate = baseDir.resolve(LocalDateTime.now().format(FOLDER_FORMAT));
-        // Two launches within the same second get distinct folders.
         for (int n = 2; Files.exists(candidate); n++) {
             candidate = baseDir.resolve(LocalDateTime.now().format(FOLDER_FORMAT) + "_" + n);
         }
@@ -55,22 +41,18 @@ public final class SessionRecorder implements AutoCloseable {
         this.writer = Files.newBufferedWriter(folder.resolve(FILE_NAME), StandardCharsets.UTF_8);
     }
 
-    /** Folder holding this session's files. */
     public Path folder() {
         return folder;
     }
 
-    /** Number of messages written so far. */
     public long count() {
         return count.get();
     }
 
-    /** Queues a scan for writing under the topic "/scan". */
     public void recordScan(RobotIO.Scan scan) {
         record("/scan", System.currentTimeMillis(), scan.toJson());
     }
 
-    /** Queues an arbitrary message. Safe to call from any thread. */
     public void record(String topic, long receivedMillis, JsonNode msg) {
         if (closed) return;
         ObjectNode line = mapper.createObjectNode();
@@ -81,7 +63,6 @@ public final class SessionRecorder implements AutoCloseable {
             try {
                 writer.write(mapper.writeValueAsString(line));
                 writer.newLine();
-                // Flush roughly once a second at typical lidar rates so a crash loses little.
                 if (count.incrementAndGet() % 10 == 0) writer.flush();
             } catch (IOException ex) {
                 throw new UncheckedIOException(ex);
@@ -89,7 +70,6 @@ public final class SessionRecorder implements AutoCloseable {
         });
     }
 
-    /** Flushes pending writes and closes the file. */
     @Override
     public void close() {
         if (closed) return;

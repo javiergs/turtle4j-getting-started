@@ -6,18 +6,9 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-/**
- * {@link RobotIO} backed by a live rosbridge connection (physical TurtleBot 4,
- * or any ROS 2 system publishing LaserScan and accepting Twist).
- *
- * Velocity requests are clamped to conservative limits. This is a
- * convenience, not a safety system: keep the robot supervised and keep a
- * physical stop within reach.
- */
 public final class RosRobotIO implements RobotIO {
-    /** Conservative caps for indoor testing on the physical robot. */
-    public static final double MAX_LINEAR = 0.3;   // m/s
-    public static final double MAX_ANGULAR = 1.0;  // rad/s
+    public static final double MAX_LINEAR = 0.3;
+    public static final double MAX_ANGULAR = 1.0;
 
     private final RosbridgeConnection connection;
     private final String endpoint;
@@ -34,13 +25,6 @@ public final class RosRobotIO implements RobotIO {
         this.cmdVelTopic = cmdVelTopic;
     }
 
-    /**
-     * Connects to rosbridge and subscribes to the scan topic.
-     *
-     * @param endpoint    e.g. ws://192.168.185.3:9090
-     * @param scanTopic   e.g. /scan
-     * @param cmdVelTopic e.g. /cmd_vel_unstamped (TurtleBot 4) or /cmd_vel
-     */
     public static RosRobotIO connect(String endpoint, String scanTopic, String cmdVelTopic)
             throws Exception {
         RosbridgeConnection connection = new RosbridgeConnection(endpoint);
@@ -78,10 +62,6 @@ public final class RosRobotIO implements RobotIO {
         return "ROS " + endpoint + " " + scanTopic;
     }
 
-    /**
-     * Closes the connection. Sends a final stop only if this instance ever
-     * commanded motion, so read-only viewers never publish to the robot.
-     */
     @Override
     public void close() {
         if (commanded) {

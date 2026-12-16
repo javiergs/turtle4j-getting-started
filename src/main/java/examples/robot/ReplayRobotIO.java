@@ -11,14 +11,6 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-/**
- * {@link RobotIO} that plays back a session written by {@link SessionRecorder},
- * preserving the original spacing between messages.
- *
- * Use it to develop and test scan-processing code (viewers, collision
- * detection) on a laptop with no robot. A replay cannot react to commands,
- * so velocity requests are ignored.
- */
 public final class ReplayRobotIO implements RobotIO {
     private final Path file;
     private final double speed;
@@ -29,11 +21,6 @@ public final class ReplayRobotIO implements RobotIO {
     private volatile boolean running = true;
     private volatile boolean warnedVelocity;
 
-    /**
-     * @param path  a session folder or a session.jsonl file
-     * @param speed playback rate, 1.0 = real time, 2.0 = twice as fast
-     * @param loop  restart from the beginning when the file ends
-     */
     public ReplayRobotIO(Path path, double speed, boolean loop) throws IOException {
         this.file = Files.isDirectory(path) ? path.resolve(SessionRecorder.FILE_NAME) : path;
         if (!Files.isRegularFile(file)) {
@@ -46,7 +33,6 @@ public final class ReplayRobotIO implements RobotIO {
         this.player.setDaemon(true);
     }
 
-    /** Begins playback. Register listeners first so no scans are missed. */
     public void start() {
         player.start();
     }
@@ -84,7 +70,6 @@ public final class ReplayRobotIO implements RobotIO {
             } while (running && loop);
             if (running) System.out.println("Replay finished.");
         } catch (InterruptedException ex) {
-            // close() requested; exit quietly.
         } catch (IOException ex) {
             System.err.println("Replay failed: " + ex.getMessage());
         }
@@ -105,7 +90,6 @@ public final class ReplayRobotIO implements RobotIO {
                 try {
                     record = mapper.readTree(line);
                 } catch (IOException ex) {
-                    // A crash mid-write can leave a truncated last line; skip it.
                     System.err.println("Skipping unreadable line " + lineNumber);
                     continue;
                 }
@@ -113,7 +97,6 @@ public final class ReplayRobotIO implements RobotIO {
                 long t = record.path("t_ms").asLong();
                 if (firstRecorded < 0) firstRecorded = t;
 
-                // Sleep until this message's original offset (scaled by speed).
                 long dueNanos = startWall + (long) ((t - firstRecorded) * 1_000_000L / speed);
                 long waitNanos = dueNanos - System.nanoTime();
                 if (waitNanos > 0) Thread.sleep(waitNanos / 1_000_000L, (int) (waitNanos % 1_000_000L));

@@ -14,27 +14,6 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import javax.swing.*;
 
-
-/**
- * Live lidar visualizer with a nearest obstacle readout.
- *
- * Unlike ReadScan, which freezes a single frame, this example
- * keeps receiving scans and repaints on every one. It also reports
- * the closest valid return and its bearing, which is the trigger
- * signal a reactive obstacle-avoidance controller would act on.
- *
- * Scans come from any {@link RobotIO}: the live robot over rosbridge,
- * or a recorded session replayed from disk (no robot needed).
- *
- * USAGE (mvn exec:java -Dexec.mainClass=examples.LiveScan -Dexec.args="..."):
- *   [endpoint] [scanTopic] [--record]          live robot, defaults ws://localhost:9090 /scan
- *   --replay <folder|file> [--speed x] [--loop] play back a recording
- *
- * --record saves every scan to recordings/<timestamp>/session.jsonl.
- *
- * Bearing convention: 0 degrees is straight ahead of the scanner (+x),
- * positive is counter-clockwise toward +y (left).
- */
 public class LiveScan {
     public static void main(String[] args) throws Exception {
         Options options = Options.parse(args);
@@ -43,7 +22,6 @@ public class LiveScan {
         if (options.replay != null) {
             robot = new ReplayRobotIO(Path.of(options.replay), options.speed, options.loop);
         } else {
-            // LiveScan never commands motion; the cmd_vel topic is unused here.
             robot = RosRobotIO.connect(options.endpoint, options.scanTopic, "/cmd_vel_unstamped");
         }
 
@@ -94,7 +72,6 @@ public class LiveScan {
         closed.await();
     }
 
-    /** Command-line options. Positional arguments keep the original usage working. */
     private static final class Options {
         String endpoint = "ws://localhost:9090";
         String scanTopic = "/scan";
@@ -131,7 +108,6 @@ public class LiveScan {
         }
     }
 
-    /** Immutable snapshot of one scan, computed off the EDT. */
     private record Frame(List<Point2D.Double> points,
                          double nearestDist,
                          double nearestAngle,
@@ -145,7 +121,6 @@ public class LiveScan {
     }
 
     private static final class ScanPanel extends JPanel {
-        // Fixed view extent (meters) so the picture does not jitter frame to frame.
         private static final double EXTENT = 4.0;
         private volatile Frame frame = Frame.empty();
 
@@ -173,7 +148,6 @@ public class LiveScan {
                 double scale = Math.max(1.0,
                         (Math.min(getWidth(), getHeight()) - 100) / (2.0 * EXTENT));
 
-                // Grid lines spaced one meter apart.
                 g.setColor(new Color(230, 230, 230));
                 int meters = (int) Math.ceil(EXTENT);
                 for (int meter = -meters; meter <= meters; meter++) {
@@ -189,7 +163,6 @@ public class LiveScan {
                 g.drawString("+x", getWidth() - 30, centerY - 8);
                 g.drawString("+y", centerX + 8, 30);
 
-                // Scan points.
                 g.setColor(new Color(25, 100, 190));
                 for (Point2D.Double point : f.points()) {
                     int x = (int) Math.round(centerX + point.x * scale);
@@ -197,7 +170,6 @@ public class LiveScan {
                     g.fillOval(x - 2, y - 2, 4, 4);
                 }
 
-                // Nearest-obstacle marker + line.
                 String readout;
                 if (f.hasNearest()) {
                     double nx = f.nearestDist() * Math.cos(f.nearestAngle());
@@ -213,7 +185,6 @@ public class LiveScan {
                     readout = "Nearest: n/a";
                 }
 
-                // Scanner origin.
                 g.setColor(Color.RED);
                 g.fillOval(centerX - 5, centerY - 5, 10, 10);
 
