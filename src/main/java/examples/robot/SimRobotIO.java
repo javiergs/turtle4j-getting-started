@@ -19,17 +19,22 @@ public final class SimRobotIO implements RobotIO {
 
     private static final int TICK_MS = 20;
     private static final int SCAN_EVERY_TICKS = 5;
+    private static final int ODOM_EVERY_TICKS = 2;
     private static final long COMMAND_TIMEOUT_NANOS = TimeUnit.MILLISECONDS.toNanos(500);
     private static final double RANGE_NOISE = 0.01;
     private static final double DROPOUT = 0.03;
-
-    public record Pose(double x, double y, double theta) { }
+    private static final double ODOM_LINEAR_SCALE = 1.01;
+    private static final double ODOM_ANGULAR_SCALE = 1.03;
+    private static final double ODOM_HEADING_DRIFT_PER_METER = 0.02;
+    private static final double ODOM_NOISE = 0.03;
 
     public record PosedScan(Scan scan, Pose pose) { }
 
     private final SimWorld world;
     private final Random random;
+    private final Pose start;
     private final List<Consumer<Scan>> scanListeners = new CopyOnWriteArrayList<>();
+    private final List<Consumer<Pose>> poseListeners = new CopyOnWriteArrayList<>();
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "sim-robot");
         t.setDaemon(true);
@@ -37,6 +42,7 @@ public final class SimRobotIO implements RobotIO {
     });
 
     private volatile Pose pose;
+    private volatile Pose odom = new Pose(0L, 0.0, 0.0, 0.0);
     private volatile PosedScan lastScan;
     private volatile boolean bumped;
     private volatile double cmdLinear;
@@ -52,7 +58,8 @@ public final class SimRobotIO implements RobotIO {
     public SimRobotIO(SimWorld world, Random random) {
         this.world = world;
         this.random = random;
-        this.pose = new Pose(world.startX(), world.startY(), world.startTheta());
+        this.start = new Pose(0L, world.startX(), world.startY(), world.startTheta());
+        this.pose = start;
     }
 
     public synchronized void start() {
@@ -64,6 +71,11 @@ public final class SimRobotIO implements RobotIO {
     @Override
     public void addScanListener(Consumer<Scan> listener) {
         scanListeners.add(listener);
+    }
+
+    @Override
+    public void addPoseListener(Consumer<Pose> listener) {
+        poseListeners.add(listener);
     }
 
     @Override
@@ -91,6 +103,19 @@ public final class SimRobotIO implements RobotIO {
         return pose;
     }
 
+    public Pose odomPose() {
+        return odom;
+    }
+
+    public Pose trueRelativePose() {
+        Pose p = pose;
+        double dx = p.x() - start.x();
+        double dy = p.y() - start.y();
+        double c = Math.cos(-start.theta());
+        double s = Math.sin(-start.theta());
+        return new Pose(p.stampMillis(), c * dx - s * dy, s * dx + c * dy, normalize(p.theta() - start.theta()));
+    }
+
     public PosedScan lastScan() {
         return lastScan;
     }
@@ -102,7 +127,9 @@ public final class SimRobotIO implements RobotIO {
     private void tick() {
         try {
             step(TICK_MS / 1000.0);
-            if (++ticks % SCAN_EVERY_TICKS == 0) publishScan();
+            ticks++;
+            if (ticks % ODOM_EVERY_TICKS == 0) publishOdom();
+            if (ticks % SCAN_EVERY_TICKS == 0) publishScan();
         } catch (RuntimeException ex) {
             System.err.println("Simulation step failed: " + ex);
         }
@@ -112,6 +139,7 @@ public final class SimRobotIO implements RobotIO {
         boolean timedOut = System.nanoTime() - lastCommandNanos > COMMAND_TIMEOUT_NANOS;
         double v = timedOut ? 0.0 : cmdLinear;
         double w = timedOut ? 0.0 : cmdAngular;
+        long now = System.currentTimeMillis();
 
         Pose p = pose;
         double heading = p.theta() + w * dt / 2.0;
@@ -119,13 +147,34 @@ public final class SimRobotIO implements RobotIO {
         double ny = p.y() + v * Math.sin(heading) * dt;
         double theta = normalize(p.theta() + w * dt);
 
+        double ds = v * dt;
         if (v != 0.0 && world.collides(nx, ny, ROBOT_RADIUS)) {
             bumped = true;
-            pose = new Pose(p.x(), p.y(), theta);
+            ds = 0.0;
+            pose = new Pose(now, p.x(), p.y(), theta);
         } else {
             if (v != 0.0) bumped = false;
-            pose = new Pose(nx, ny, theta);
+            pose = new Pose(now, nx, ny, theta);
         }
+        integrateOdom(ds, w * dt, now);
+    }
+
+    private void integrateOdom(double ds, double dTheta, long now) {
+        if (ds == 0.0 && dTheta == 0.0) return;
+        double dsOdom = ds * ODOM_LINEAR_SCALE * (1.0 + random.nextGaussian() * ODOM_NOISE);
+        double dThetaOdom = dTheta * ODOM_ANGULAR_SCALE * (1.0 + random.nextGaussian() * ODOM_NOISE)
+                + Math.abs(ds) * ODOM_HEADING_DRIFT_PER_METER;
+        Pose o = odom;
+        double heading = o.theta() + dThetaOdom / 2.0;
+        odom = new Pose(now,
+                o.x() + dsOdom * Math.cos(heading),
+                o.y() + dsOdom * Math.sin(heading),
+                normalize(o.theta() + dThetaOdom));
+    }
+
+    private void publishOdom() {
+        Pose o = new Pose(System.currentTimeMillis(), odom.x(), odom.y(), odom.theta());
+        for (Consumer<Pose> listener : poseListeners) listener.accept(o);
     }
 
     private void publishScan() {

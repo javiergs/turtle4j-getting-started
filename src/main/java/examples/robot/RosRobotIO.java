@@ -14,8 +14,12 @@ public final class RosRobotIO implements RobotIO {
     private final String endpoint;
     private final String scanTopic;
     private final String cmdVelTopic;
+    public static final String ODOM_TOPIC = "/odom";
+
     private final List<Consumer<Scan>> scanListeners = new CopyOnWriteArrayList<>();
+    private final List<Consumer<Pose>> poseListeners = new CopyOnWriteArrayList<>();
     private volatile boolean commanded;
+    private boolean odomSubscribed;
 
     private RosRobotIO(RosbridgeConnection connection, String endpoint,
                        String scanTopic, String cmdVelTopic) {
@@ -45,6 +49,17 @@ public final class RosRobotIO implements RobotIO {
     @Override
     public void addScanListener(Consumer<Scan> listener) {
         scanListeners.add(listener);
+    }
+
+    @Override
+    public synchronized void addPoseListener(Consumer<Pose> listener) {
+        poseListeners.add(listener);
+        if (odomSubscribed) return;
+        connection.subscribe(ODOM_TOPIC, "nav_msgs/msg/Odometry", msg -> {
+            Pose pose = Pose.fromOdometryJson(msg);
+            for (Consumer<Pose> l : poseListeners) l.accept(pose);
+        });
+        odomSubscribed = true;
     }
 
     @Override

@@ -13,6 +13,9 @@ public interface RobotIO extends AutoCloseable {
 
     void addScanListener(Consumer<Scan> listener);
 
+    default void addPoseListener(Consumer<Pose> listener) {
+    }
+
     void setVelocity(double linear, double angular);
 
     default void stop() {
@@ -23,6 +26,52 @@ public interface RobotIO extends AutoCloseable {
 
     @Override
     void close();
+
+    record Pose(long stampMillis, double x, double y, double theta) {
+
+        public static Pose fromOdometryJson(JsonNode msg) {
+            JsonNode stamp = msg.path("header").path("stamp");
+            long millis = stamp.path("sec").asLong() * 1000L
+                    + stamp.path("nanosec").asLong() / 1_000_000L;
+            JsonNode pose = msg.path("pose").path("pose");
+            JsonNode q = pose.path("orientation");
+            double qx = q.path("x").asDouble();
+            double qy = q.path("y").asDouble();
+            double qz = q.path("z").asDouble();
+            double qw = q.path("w").asDouble(1.0);
+            double yaw = Math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz));
+            return new Pose(millis,
+                    pose.path("position").path("x").asDouble(),
+                    pose.path("position").path("y").asDouble(),
+                    yaw);
+        }
+
+        public ObjectNode toOdometryJson() {
+            JsonNodeFactory f = JsonNodeFactory.instance;
+            ObjectNode msg = f.objectNode();
+            ObjectNode header = msg.putObject("header");
+            ObjectNode stamp = header.putObject("stamp");
+            stamp.put("sec", Math.floorDiv(stampMillis, 1000L));
+            stamp.put("nanosec", Math.floorMod(stampMillis, 1000L) * 1_000_000L);
+            header.put("frame_id", "odom");
+            msg.put("child_frame_id", "base_link");
+            ObjectNode pose = msg.putObject("pose").putObject("pose");
+            ObjectNode position = pose.putObject("position");
+            position.put("x", x);
+            position.put("y", y);
+            position.put("z", 0.0);
+            ObjectNode orientation = pose.putObject("orientation");
+            orientation.put("x", 0.0);
+            orientation.put("y", 0.0);
+            orientation.put("z", Math.sin(theta / 2.0));
+            orientation.put("w", Math.cos(theta / 2.0));
+            return msg;
+        }
+
+        public double distanceTo(Pose other) {
+            return Math.hypot(x - other.x, y - other.y);
+        }
+    }
 
     record Scan(long stampMillis,
                 String frameId,
