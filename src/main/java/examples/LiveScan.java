@@ -4,6 +4,8 @@ import examples.robot.ReplayRobotIO;
 import examples.robot.RobotIO;
 import examples.robot.RosRobotIO;
 import examples.robot.SessionRecorder;
+import examples.robot.SimRobotIO;
+import examples.robot.SimWorld;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -18,12 +20,13 @@ public class LiveScan {
     public static void main(String[] args) throws Exception {
         Options options = Options.parse(args);
 
-        RobotIO robot;
-        if (options.replay != null) {
-            robot = new ReplayRobotIO(Path.of(options.replay), options.speed, options.loop);
-        } else {
-            robot = RosRobotIO.connect(options.endpoint, options.scanTopic, "/cmd_vel_unstamped");
-        }
+        RobotIO robot = switch (options.mode) {
+            case SIM -> new SimRobotIO(SimWorld.defaultRoom());
+            case REPLAY -> new ReplayRobotIO(Path.of(options.replay), options.speed, options.loop);
+            case REAL -> RosRobotIO.connect(options.endpoint, options.scanTopic, "/cmd_vel_unstamped");
+        };
+        Mode mode = options.mode;
+        System.out.println("Mode: " + mode + " — " + robot.describe());
 
         SessionRecorder recorder = options.record ? new SessionRecorder(Path.of("recordings")) : null;
         if (recorder != null) System.out.println("Recording to " + recorder.folder().toAbsolutePath());
@@ -33,9 +36,9 @@ public class LiveScan {
         String source = robot.describe();
 
         SwingUtilities.invokeAndWait(() -> {
-            JFrame frame = new JFrame("Lidar — live");
+            JFrame frame = new JFrame(mode + " — Lidar live (" + source + ")");
             frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-            ScanPanel panel = new ScanPanel();
+            ScanPanel panel = new ScanPanel(mode);
             panelRef[0] = panel;
             frame.add(panel);
             frame.addWindowListener(new WindowAdapter() {
@@ -52,6 +55,7 @@ public class LiveScan {
             frame.pack();
             frame.setLocationRelativeTo(null);
             frame.setVisible(true);
+            if (robot instanceof SimRobotIO sim) SimViewer.open(sim, sim::stop);
         });
 
         robot.addScanListener(scan -> {
@@ -68,11 +72,25 @@ public class LiveScan {
         });
 
         if (robot instanceof ReplayRobotIO replay) replay.start();
+        if (robot instanceof SimRobotIO sim) sim.start();
 
         closed.await();
     }
 
+    enum Mode {
+        REAL(new Color(200, 40, 40)),
+        SIM(SimViewer.SIM_COLOR),
+        REPLAY(new Color(40, 90, 200));
+
+        final Color color;
+
+        Mode(Color color) {
+            this.color = color;
+        }
+    }
+
     private static final class Options {
+        Mode mode = Mode.REAL;
         String endpoint = "ws://localhost:9090";
         String scanTopic = "/scan";
         String replay;
@@ -83,10 +101,14 @@ public class LiveScan {
         static Options parse(String[] args) {
             Options o = new Options();
             List<String> positional = new ArrayList<>();
+            boolean real = false;
+            boolean sim = false;
             for (int i = 0; i < args.length; i++) {
                 switch (args[i]) {
                     case "--record" -> o.record = true;
                     case "--loop" -> o.loop = true;
+                    case "--real" -> real = true;
+                    case "--sim" -> sim = true;
                     case "--replay" -> o.replay = requireValue(args, ++i, "--replay");
                     case "--speed" -> o.speed = Double.parseDouble(requireValue(args, ++i, "--speed"));
                     default -> {
@@ -97,6 +119,15 @@ public class LiveScan {
                     }
                 }
             }
+            boolean replay = o.replay != null;
+            if ((real ? 1 : 0) + (sim ? 1 : 0) + (replay ? 1 : 0) > 1) {
+                throw new IllegalArgumentException("Choose one mode: --real, --sim, or --replay");
+            }
+            if ((sim || replay) && !positional.isEmpty()) {
+                throw new IllegalArgumentException("An endpoint only applies to --real mode");
+            }
+            if (sim) o.mode = Mode.SIM;
+            else if (replay) o.mode = Mode.REPLAY;
             if (positional.size() > 0) o.endpoint = positional.get(0);
             if (positional.size() > 1) o.scanTopic = positional.get(1);
             return o;
@@ -122,9 +153,11 @@ public class LiveScan {
 
     private static final class ScanPanel extends JPanel {
         private static final double EXTENT = 4.0;
+        private final Mode mode;
         private volatile Frame frame = Frame.empty();
 
-        ScanPanel() {
+        ScanPanel(Mode mode) {
+            this.mode = mode;
             setPreferredSize(new Dimension(800, 800));
             setBackground(Color.WHITE);
         }
@@ -192,6 +225,7 @@ public class LiveScan {
                 g.drawString("Live scan | " + f.points().size() + " points | Grid: 1 m | "
                         + readout + " | Frame: " + f.frameId(), 15, 20);
                 g.drawString("Source: " + f.source(), 15, getHeight() - 12);
+                SimViewer.drawBadge(g, mode.name(), mode.color, getWidth() - 12, 30);
 
                 if (f.recorded() >= 0) {
                     g.setColor(Color.RED);

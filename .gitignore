@@ -20,6 +20,9 @@ Thumbs.db
 # Local logs
 *.log
 
+# Robot session recordings
+recordings/
+
 # Local environment and secrets
 .env
 .env.*
