@@ -37,7 +37,10 @@ public class LiveScan {
         System.out.println("Mode: " + mode + " — " + robot.describe());
 
         SessionRecorder recorder = options.record ? new SessionRecorder(Path.of("recordings")) : null;
-        if (recorder != null) System.out.println("Recording to " + recorder.folder().toAbsolutePath());
+        if (recorder != null) {
+            System.out.println("Recording /scan and /odom to " + recorder.folder().toAbsolutePath());
+            (sim != null ? sim : robot).addPoseListener(recorder::recordPose);
+        }
 
         CountDownLatch closed = new CountDownLatch(1);
         ScanPanel[] panelRef = new ScanPanel[1];
@@ -54,7 +57,7 @@ public class LiveScan {
                     robot.close();
                     if (recorder != null) {
                         recorder.close();
-                        System.out.println("Saved " + recorder.count() + " scans to "
+                        System.out.println("Saved " + recorder.count() + " messages to "
                                 + recorder.folder().toAbsolutePath());
                     }
                     closed.countDown();

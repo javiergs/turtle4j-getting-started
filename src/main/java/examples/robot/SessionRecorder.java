@@ -53,6 +53,10 @@ public final class SessionRecorder implements AutoCloseable {
         record("/scan", System.currentTimeMillis(), scan.toJson());
     }
 
+    public void recordPose(RobotIO.Pose pose) {
+        record("/odom", System.currentTimeMillis(), pose.toOdometryJson());
+    }
+
     public void record(String topic, long receivedMillis, JsonNode msg) {
         if (closed) return;
         ObjectNode line = mapper.createObjectNode();

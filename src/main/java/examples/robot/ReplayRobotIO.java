@@ -16,6 +16,7 @@ public final class ReplayRobotIO implements RobotIO {
     private final double speed;
     private final boolean loop;
     private final List<Consumer<Scan>> scanListeners = new CopyOnWriteArrayList<>();
+    private final List<Consumer<Pose>> poseListeners = new CopyOnWriteArrayList<>();
     private final ObjectMapper mapper = new ObjectMapper();
     private final Thread player;
     private volatile boolean running = true;
@@ -40,6 +41,11 @@ public final class ReplayRobotIO implements RobotIO {
     @Override
     public void addScanListener(Consumer<Scan> listener) {
         scanListeners.add(listener);
+    }
+
+    @Override
+    public void addPoseListener(Consumer<Pose> listener) {
+        poseListeners.add(listener);
     }
 
     @Override
@@ -101,9 +107,13 @@ public final class ReplayRobotIO implements RobotIO {
                 long waitNanos = dueNanos - System.nanoTime();
                 if (waitNanos > 0) Thread.sleep(waitNanos / 1_000_000L, (int) (waitNanos % 1_000_000L));
 
-                if ("/scan".equals(record.path("topic").asText())) {
+                String topic = record.path("topic").asText();
+                if ("/scan".equals(topic)) {
                     Scan scan = Scan.fromJson(record.path("msg"));
                     for (Consumer<Scan> listener : scanListeners) listener.accept(scan);
+                } else if ("/odom".equals(topic)) {
+                    Pose pose = Pose.fromOdometryJson(record.path("msg"));
+                    for (Consumer<Pose> listener : poseListeners) listener.accept(pose);
                 }
             }
         }

@@ -2,6 +2,7 @@ package examples;
 
 import examples.robot.CollisionDetector;
 import examples.robot.OccupancyGrid;
+import examples.robot.ReplayRobotIO;
 import examples.robot.RobotIO;
 import examples.robot.RosRobotIO;
 import examples.robot.SafeRobotIO;
@@ -12,6 +13,7 @@ import java.awt.event.ActionEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -33,9 +35,14 @@ public final class MapViewer {
         Options o = Options.parse(args);
 
         SimRobotIO sim = o.mode == LiveScan.Mode.SIM ? new SimRobotIO(SimWorld.defaultRoom()) : null;
-        RobotIO base = sim != null ? sim : RosRobotIO.connect(o.endpoint, "/scan", o.cmdTopic);
+        RobotIO base = switch (o.mode) {
+            case SIM -> sim;
+            case REPLAY -> new ReplayRobotIO(Path.of(o.replay), o.speed, o.loop);
+            case REAL -> RosRobotIO.connect(o.endpoint, "/scan", o.cmdTopic);
+        };
         CollisionDetector.Config zones = CollisionDetector.Config.defaults().withLidarOffsetDegrees(o.lidarOffset);
-        RobotIO driver = o.unsafe ? base : new SafeRobotIO(base, new CollisionDetector(zones));
+        boolean filtered = !o.unsafe && o.mode != LiveScan.Mode.REPLAY;
+        RobotIO driver = filtered ? new SafeRobotIO(base, new CollisionDetector(zones)) : base;
 
         OccupancyGrid grid = new OccupancyGrid(RESOLUTION, MAP_SIZE, SimRobotIO.ROBOT_RADIUS);
         AtomicReference<RobotIO.Pose> latestPose = new AtomicReference<>();
@@ -78,6 +85,7 @@ public final class MapViewer {
             keys.start();
         });
         if (sim != null) sim.start();
+        if (base instanceof ReplayRobotIO replay) replay.start();
         closed.await();
     }
 
@@ -222,7 +230,10 @@ public final class MapViewer {
         LiveScan.Mode mode;
         String endpoint = "ws://192.168.185.3:9090";
         String cmdTopic = "/cmd_vel_unstamped";
+        String replay;
+        double speed = 1.0;
         double lidarOffset;
+        boolean loop;
         boolean unsafe;
 
         static Options parse(String[] args) {
@@ -234,6 +245,9 @@ public final class MapViewer {
                 switch (args[i]) {
                     case "--sim" -> sim = true;
                     case "--real" -> real = true;
+                    case "--replay" -> o.replay = value(args, ++i, "--replay");
+                    case "--speed" -> o.speed = Double.parseDouble(value(args, ++i, "--speed"));
+                    case "--loop" -> o.loop = true;
                     case "--unsafe" -> o.unsafe = true;
                     case "--cmd" -> o.cmdTopic = value(args, ++i, "--cmd");
                     case "--lidar-offset" -> o.lidarOffset = Double.parseDouble(value(args, ++i, "--lidar-offset"));
@@ -243,10 +257,13 @@ public final class MapViewer {
                     }
                 }
             }
-            if (sim == real) throw new IllegalArgumentException("Choose exactly one mode: --sim or --real");
-            if (sim && !positional.isEmpty()) throw new IllegalArgumentException("An endpoint only applies to --real mode");
+            boolean replay = o.replay != null;
+            if ((sim ? 1 : 0) + (real ? 1 : 0) + (replay ? 1 : 0) != 1) {
+                throw new IllegalArgumentException("Choose exactly one mode: --sim, --real, or --replay <session>");
+            }
+            if (!real && !positional.isEmpty()) throw new IllegalArgumentException("An endpoint only applies to --real mode");
             if (!positional.isEmpty()) o.endpoint = positional.get(0);
-            o.mode = sim ? LiveScan.Mode.SIM : LiveScan.Mode.REAL;
+            o.mode = sim ? LiveScan.Mode.SIM : replay ? LiveScan.Mode.REPLAY : LiveScan.Mode.REAL;
             return o;
         }
 
