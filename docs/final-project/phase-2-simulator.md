@@ -2,6 +2,8 @@
 
 A pure-Java TurtleBot stand-in. No Docker, no ROS. Because it implements `RobotIO`, anything that runs in SIM runs on the real robot by switching the mode flag.
 
+One limitation: the real robot's lidar may not have 0° pointing forward. CollisionDetector will take an angle offset (default 0),
+
 ## Modes
 
 Every program states its mode in the window title and a colored badge.
