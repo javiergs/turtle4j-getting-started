@@ -1,6 +1,8 @@
 package examples;
 
 import examples.robot.CollisionDetector;
+import examples.robot.Explorer;
+import examples.robot.FrontierFinder;
 import examples.robot.OccupancyGrid;
 import examples.robot.ReplayRobotIO;
 import examples.robot.RobotIO;
@@ -13,6 +15,7 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
+import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -28,6 +31,7 @@ public final class MapViewer {
     private static final double REAL_LINEAR = 0.10;
     private static final double REAL_ANGULAR = 0.5;
     private static final double TRAIL_STEP = 0.03;
+    private static final double EXPLORE_SIM_LINEAR = 0.22;
 
     private MapViewer() { }
 
@@ -46,7 +50,12 @@ public final class MapViewer {
 
         OccupancyGrid grid = new OccupancyGrid(RESOLUTION, MAP_SIZE, SimRobotIO.ROBOT_RADIUS);
         SlamMapper mapper = new SlamMapper(grid, zones.lidarOffsetRad(), !o.noMatch);
-        MapPanel panel = new MapPanel(o.mode, grid, mapper, driver);
+        double linear = sim != null ? SIM_LINEAR : REAL_LINEAR;
+        double angular = sim != null ? SIM_ANGULAR : REAL_ANGULAR;
+        Explorer explorer = driver instanceof SafeRobotIO
+                ? new Explorer(driver, mapper, grid, sim != null ? EXPLORE_SIM_LINEAR : REAL_LINEAR, angular)
+                : null;
+        MapPanel panel = new MapPanel(o.mode, grid, mapper, driver, explorer);
 
         base.addPoseListener(pose -> {
             mapper.onPose(pose);
@@ -62,8 +71,6 @@ public final class MapViewer {
         System.out.println("Mode: " + o.mode + " — " + driver.describe() + " — mapping from /odom + /scan"
                 + (o.noMatch ? " (scan matching OFF)" : " with scan matching"));
 
-        double linear = sim != null ? SIM_LINEAR : REAL_LINEAR;
-        double angular = sim != null ? SIM_ANGULAR : REAL_ANGULAR;
         CountDownLatch closed = new CountDownLatch(1);
         SwingUtilities.invokeAndWait(() -> {
             JFrame frame = new JFrame(o.mode + " — Map (" + driver.describe() + ")");
@@ -72,12 +79,26 @@ public final class MapViewer {
             panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("pressed C"), "clear");
             panel.getActionMap().put("clear", new AbstractAction() {
                 @Override public void actionPerformed(ActionEvent event) {
+                    if (explorer != null) explorer.stop();
                     mapper.reset();
                     panel.clearTrails();
                 }
             });
+            panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("pressed E"), "explore");
+            panel.getActionMap().put("explore", new AbstractAction() {
+                @Override public void actionPerformed(ActionEvent event) {
+                    if (explorer == null) {
+                        System.out.println("Exploration needs SIM or REAL mode with the safety filter on.");
+                    } else if (explorer.running()) {
+                        explorer.stop();
+                    } else {
+                        explorer.start();
+                    }
+                }
+            });
             DriveRobot.DriveKeys keys = new DriveRobot.DriveKeys(panel, driver, linear, angular, panel::repaint);
             keys.attach(frame, () -> {
+                if (explorer != null) explorer.close();
                 driver.close();
                 closed.countDown();
             });
@@ -99,17 +120,22 @@ public final class MapViewer {
         private final LiveScan.Mode mode;
         private final OccupancyGrid grid;
         private final SlamMapper mapper;
+        private static final Color PLAN = new Color(240, 130, 0);
+        private static final Color FRONTIER = new Color(0, 170, 200);
+
         private final RobotIO driver;
+        private final Explorer explorer;
         private final List<RobotIO.Pose> odomTrail = new ArrayList<>();
         private final List<RobotIO.Pose> mapTrail = new ArrayList<>();
         private final List<RobotIO.Pose> trueTrail = new ArrayList<>();
         private final BufferedImage image;
 
-        MapPanel(LiveScan.Mode mode, OccupancyGrid grid, SlamMapper mapper, RobotIO driver) {
+        MapPanel(LiveScan.Mode mode, OccupancyGrid grid, SlamMapper mapper, RobotIO driver, Explorer explorer) {
             this.mode = mode;
             this.grid = grid;
             this.mapper = mapper;
             this.driver = driver;
+            this.explorer = explorer;
             this.image = new BufferedImage(grid.width(), grid.height(), BufferedImage.TYPE_INT_RGB);
             setPreferredSize(new Dimension(820, 820));
             setBackground(new Color(205, 205, 205));
@@ -162,6 +188,7 @@ public final class MapViewer {
                     map = List.copyOf(mapTrail);
                     truth = List.copyOf(trueTrail);
                 }
+                if (explorer != null) drawExploration(g, p);
                 drawTrail(g, p, truth, TRUTH);
                 drawTrail(g, p, odom, ODOM);
                 if (mapper.matching()) drawTrail(g, p, map, MAP);
@@ -187,10 +214,40 @@ public final class MapViewer {
                 } else {
                     g.drawString(legend, 15, 38);
                 }
+                g.setColor(Color.DARK_GRAY);
+                if (explorer != null) {
+                    g.drawString(explorer.status() + "   E toggles exploring", 15, 56);
+                }
                 if (driver instanceof SafeRobotIO safe) g.drawString(safe.status().summary(), 15, getHeight() - 12);
                 SimViewer.drawBadge(g, mode.name(), mode.color, getWidth() - 12, 8);
             } finally {
                 g.dispose();
+            }
+        }
+
+        private void drawExploration(Graphics2D g, Projector p) {
+            g.setColor(FRONTIER);
+            for (FrontierFinder.Frontier f : explorer.frontiers()) {
+                double r = Math.min(8, 3 + f.size() / 10.0);
+                g.fill(new Ellipse2D.Double(p.x(f.x()) - r, p.y(f.y()) - r, 2 * r, 2 * r));
+            }
+            List<Point2D.Double> plan = explorer.path();
+            if (plan.size() >= 2) {
+                Path2D.Double line = new Path2D.Double();
+                line.moveTo(p.x(plan.get(0).x), p.y(plan.get(0).y));
+                for (Point2D.Double pt : plan) line.lineTo(p.x(pt.x), p.y(pt.y));
+                g.setColor(PLAN);
+                g.setStroke(new BasicStroke(2.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND,
+                        1f, new float[] {6f, 5f}, 0f));
+                g.draw(line);
+                g.setStroke(new BasicStroke(1f));
+            }
+            Point2D.Double target = explorer.target();
+            if (target != null) {
+                g.setColor(PLAN);
+                g.setStroke(new BasicStroke(2.5f));
+                g.draw(new Ellipse2D.Double(p.x(target.x) - 9, p.y(target.y) - 9, 18, 18));
+                g.setStroke(new BasicStroke(1f));
             }
         }
 
