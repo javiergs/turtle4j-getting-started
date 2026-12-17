@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 
 public final class SimRobotIO implements RobotIO {
     public static final double ROBOT_RADIUS = 0.17;
+    public static final double SELF_FILTER_RANGE = 0.22;
     public static final int BEAMS = 720;
     public static final double ANGLE_MIN = -3.1241393089294434;
     public static final double ANGLE_INCREMENT = 0.008714509196579456;

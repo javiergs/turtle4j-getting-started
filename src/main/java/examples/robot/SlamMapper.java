@@ -22,7 +22,7 @@ public final class SlamMapper {
         this.grid = grid;
         this.lidarOffsetRad = lidarOffsetRad;
         this.matching = matching;
-        this.matcher = new ScanMatcher(lidarOffsetRad, SimRobotIO.ROBOT_RADIUS, 2);
+        this.matcher = new ScanMatcher(lidarOffsetRad, SimRobotIO.SELF_FILTER_RANGE, 2);
     }
 
     public synchronized void onPose(RobotIO.Pose odomPose) {

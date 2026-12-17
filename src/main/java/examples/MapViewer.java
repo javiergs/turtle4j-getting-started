@@ -21,11 +21,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.*;
 
 public final class MapViewer {
     private static final double RESOLUTION = 0.05;
-    private static final double MAP_SIZE = 20.0;
+    private static final double MAP_SIZE = 40.0;
     private static final double SIM_LINEAR = 0.25;
     private static final double SIM_ANGULAR = 0.8;
     private static final double REAL_LINEAR = 0.10;
@@ -48,7 +49,7 @@ public final class MapViewer {
         boolean filtered = !o.unsafe && o.mode != LiveScan.Mode.REPLAY;
         RobotIO driver = filtered ? new SafeRobotIO(base, new CollisionDetector(zones)) : base;
 
-        OccupancyGrid grid = new OccupancyGrid(RESOLUTION, MAP_SIZE, SimRobotIO.ROBOT_RADIUS);
+        OccupancyGrid grid = new OccupancyGrid(RESOLUTION, MAP_SIZE, SimRobotIO.SELF_FILTER_RANGE);
         SlamMapper mapper = new SlamMapper(grid, zones.lidarOffsetRad(), !o.noMatch);
         double linear = sim != null ? SIM_LINEAR : REAL_LINEAR;
         double angular = sim != null ? SIM_ANGULAR : REAL_ANGULAR;
@@ -57,7 +58,10 @@ public final class MapViewer {
                 : null;
         MapPanel panel = new MapPanel(o.mode, grid, mapper, driver, explorer);
 
-        base.addPoseListener(pose -> {
+        AtomicReference<RobotIO.Pose> odomStart = new AtomicReference<>();
+        base.addPoseListener(raw -> {
+            odomStart.compareAndSet(null, SlamMapper.inverse(raw));
+            RobotIO.Pose pose = SlamMapper.compose(odomStart.get(), raw);
             mapper.onPose(pose);
             panel.addOdomTrail(pose);
             if (sim != null) panel.addTrueTrail(sim.trueRelativePose());

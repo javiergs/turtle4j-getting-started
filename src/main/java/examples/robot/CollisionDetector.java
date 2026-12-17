@@ -96,7 +96,7 @@ public final class CollisionDetector {
 
         double[] ranges = scan.ranges();
         for (int i = 0; i < ranges.length; i++) {
-            if (!scan.isValid(i) || ranges[i] < config.robotRadius()) continue;
+            if (!scan.isValid(i) || ranges[i] < SimRobotIO.SELF_FILTER_RANGE) continue;
             Zone zone = Zone.of(scan.angle(i) + config.lidarOffsetRad());
             double c = ranges[i] - config.robotRadius();
             if (c < clearance.get(zone)) clearance.put(zone, c);
