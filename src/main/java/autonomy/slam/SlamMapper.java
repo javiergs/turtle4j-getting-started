@@ -1,5 +1,7 @@
-package examples.robot;
+package autonomy.slam;
 
+import autonomy.io.RobotIO;
+import autonomy.sim.SimRobotIO;
 /**
  * Incremental scan-matching mapper (SLAM without loop closure).
  * <p>

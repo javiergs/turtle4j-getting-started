@@ -6,20 +6,20 @@ This project turns a TurtleBot 4's 2D lidar into a complete autonomy pipeline wr
 
 Everything is written against one interface, `RobotIO`, so the same code runs in three modes: on the real robot (REAL), on a built-in Java simulator with realistic lidar noise and odometry drift (SIM), or on a recorded session (REPLAY). Algorithms are developed and measured in SIM, checked against real recordings in REPLAY, and then run on the robot unchanged.
 
-The source is documented with Javadoc. Start with `src/main/java/examples/robot/package-info.java` for the package overview, and read each class's Javadoc for the details.
+The source is documented with Javadoc. All project code lives in `src/main/java/autonomy`, separate from the course examples in `examples`. Start with `autonomy/package-info.java` for the overview, then read each class's Javadoc.
 
 ## Components
 
-| Area | Classes (`examples.robot`) | What it does |
+| Package | Classes | What it does |
 | --- | --- | --- |
-| Robot I/O | `RobotIO`, `RosRobotIO` | Scans, odometry and velocity commands behind one interface |
-| Recording / replay | `SessionRecorder`, `ReplayRobotIO` | Save `/scan` and `/odom` to JSONL and play them back with the original timing |
-| Simulation | `SimWorld`, `SimRobotIO` | 2D walls, differential drive, 720-beam lidar, drifting odometry |
-| Collision | `CollisionDetector`, `SafeRobotIO` | SAFE/SLOW/STOP per zone; slows or blocks unsafe commands |
-| SLAM | `OccupancyGrid`, `ScanMatcher`, `SlamMapper` | Log-odds map; each scan is aligned to the map to correct odometry drift |
-| Exploration | `FrontierFinder`, `PathPlanner`, `Explorer` | Pick a frontier, plan with A*, follow with pure pursuit, repeat |
+| `autonomy.io` | `RobotIO`, `RosRobotIO` | Scans, odometry and velocity commands behind one interface |
+| `autonomy.io` | `SessionRecorder`, `ReplayRobotIO` | Save `/scan` and `/odom` to JSONL and play them back with the original timing |
+| `autonomy.sim` | `SimWorld`, `SimRobotIO` | 2D walls, differential drive, 720-beam lidar, drifting odometry |
+| `autonomy.safety` | `CollisionDetector`, `SafeRobotIO` | SAFE/SLOW/STOP per zone; slows or blocks unsafe commands |
+| `autonomy.slam` | `OccupancyGrid`, `ScanMatcher`, `SlamMapper` | Log-odds map; each scan is aligned to the map to correct odometry drift |
+| `autonomy.explore` | `FrontierFinder`, `PathPlanner`, `Explorer` | Pick a frontier, plan with A*, follow with pure pursuit, repeat |
 
-Programs (`examples`):
+Programs (`autonomy.app`):
 
 | Program | Purpose |
 | --- | --- |
@@ -33,9 +33,9 @@ Programs (`examples`):
 Choose a mode with `--sim`, `--real [ws://host:9090]` or `--replay recordings/<session>`. On the TurtleBot 4 add `--lidar-offset 90`, because lidar angle 0 points to the robot's right.
 
 ```bash
-mvn compile exec:java -Dexec.mainClass=examples.MapViewer -Dexec.args="--sim"
-mvn compile exec:java -Dexec.mainClass=examples.LiveScan  -Dexec.args="--real ws://192.168.185.3:9090 --lidar-offset 90 --record"
-mvn compile exec:java -Dexec.mainClass=examples.MapViewer -Dexec.args="--replay recordings/<session> --lidar-offset 90"
+mvn compile exec:java -Dexec.mainClass=autonomy.app.MapViewer -Dexec.args="--sim"
+mvn compile exec:java -Dexec.mainClass=autonomy.app.LiveScan  -Dexec.args="--real ws://192.168.185.3:9090 --lidar-offset 90 --record"
+mvn compile exec:java -Dexec.mainClass=autonomy.app.MapViewer -Dexec.args="--replay recordings/<session> --lidar-offset 90"
 ```
 
 MapViewer keys: arrow keys drive, space stops, **C** clears the map, **E** starts or stops exploration (SIM and REAL only). `--no-match` turns off scan matching so you can compare it with odometry-only mapping.

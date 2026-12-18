@@ -1,16 +1,16 @@
-package examples;
+package autonomy.app;
 
-import examples.robot.CollisionDetector;
-import examples.robot.Explorer;
-import examples.robot.FrontierFinder;
-import examples.robot.OccupancyGrid;
-import examples.robot.ReplayRobotIO;
-import examples.robot.RobotIO;
-import examples.robot.RosRobotIO;
-import examples.robot.SafeRobotIO;
-import examples.robot.SimRobotIO;
-import examples.robot.SimWorld;
-import examples.robot.SlamMapper;
+import autonomy.explore.Explorer;
+import autonomy.explore.FrontierFinder;
+import autonomy.io.ReplayRobotIO;
+import autonomy.io.RobotIO;
+import autonomy.io.RosRobotIO;
+import autonomy.safety.CollisionDetector;
+import autonomy.safety.SafeRobotIO;
+import autonomy.sim.SimRobotIO;
+import autonomy.sim.SimWorld;
+import autonomy.slam.OccupancyGrid;
+import autonomy.slam.SlamMapper;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.geom.Ellipse2D;
@@ -27,7 +27,7 @@ import javax.swing.*;
 /**
  * Live occupancy-grid mapping, scan-matching SLAM and autonomous exploration in one window.
  * <p>
- * Odometry and scans from the selected source feed a {@link examples.robot.SlamMapper}, which
+ * Odometry and scans from the selected source feed a {@link autonomy.slam.SlamMapper}, which
  * builds a
  * 40 x 40 m map at 5 cm resolution. The map is anchored at the first odometry pose. The view draws
  * the
@@ -40,7 +40,7 @@ import javax.swing.*;
  * plus optional {@code --no-match} (odometry only), {@code --lidar-offset <deg>}, {@code --cmd
  * <topic>}
  * and {@code --unsafe}. Keys: arrows drive, space stops, C clears the map, E starts or stops
- * {@link examples.robot.Explorer} (SIM and REAL with the safety filter only).
+ * {@link autonomy.explore.Explorer} (SIM and REAL with the safety filter only).
  */
 public final class MapViewer {
     private static final double RESOLUTION = 0.05;

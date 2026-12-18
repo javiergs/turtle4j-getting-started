@@ -1,11 +1,11 @@
-package examples;
+package autonomy.app;
 
-import examples.robot.CollisionDetector;
-import examples.robot.RobotIO;
-import examples.robot.RosRobotIO;
-import examples.robot.SafeRobotIO;
-import examples.robot.SimRobotIO;
-import examples.robot.SimWorld;
+import autonomy.io.RobotIO;
+import autonomy.io.RosRobotIO;
+import autonomy.safety.CollisionDetector;
+import autonomy.safety.SafeRobotIO;
+import autonomy.sim.SimRobotIO;
+import autonomy.sim.SimWorld;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.WindowAdapter;
@@ -22,7 +22,7 @@ import javax.swing.*;
  * <p>
  * Usage: {@code --sim} or {@code --real [endpoint]}, plus optional {@code --scan <topic>},
  * {@code --cmd <topic>}, {@code --lidar-offset <deg>} and {@code --unsafe} (disables
- * {@link examples.robot.SafeRobotIO}). The window shows the zone levels and the requested versus
+ * {@link autonomy.safety.SafeRobotIO}). The window shows the zone levels and the requested versus
  * sent
  * velocity. Speeds are 0.25 m/s and 0.8 rad/s in SIM, 0.10 m/s and 0.5 rad/s on the real robot.
  */

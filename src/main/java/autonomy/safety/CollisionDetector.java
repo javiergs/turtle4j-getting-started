@@ -1,5 +1,7 @@
-package examples.robot;
+package autonomy.safety;
 
+import autonomy.io.RobotIO;
+import autonomy.sim.SimRobotIO;
 import java.util.EnumMap;
 import java.util.Map;
 

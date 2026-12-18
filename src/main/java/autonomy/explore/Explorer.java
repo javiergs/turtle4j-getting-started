@@ -1,5 +1,10 @@
-package examples.robot;
+package autonomy.explore;
 
+import autonomy.io.RobotIO;
+import autonomy.safety.SafeRobotIO;
+import autonomy.sim.SimRobotIO;
+import autonomy.slam.OccupancyGrid;
+import autonomy.slam.SlamMapper;
 import java.awt.geom.Point2D;
 import java.util.ArrayList;
 import java.util.Comparator;

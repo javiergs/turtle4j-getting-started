@@ -1,5 +1,6 @@
-package examples.robot;
+package autonomy.explore;
 
+import autonomy.slam.OccupancyGrid;
 import java.awt.geom.Point2D;
 import java.util.ArrayDeque;
 import java.util.ArrayList;

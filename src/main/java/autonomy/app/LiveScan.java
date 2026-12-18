@@ -1,13 +1,13 @@
-package examples;
+package autonomy.app;
 
-import examples.robot.CollisionDetector;
-import examples.robot.ReplayRobotIO;
-import examples.robot.RobotIO;
-import examples.robot.RosRobotIO;
-import examples.robot.SafeRobotIO;
-import examples.robot.SessionRecorder;
-import examples.robot.SimRobotIO;
-import examples.robot.SimWorld;
+import autonomy.io.ReplayRobotIO;
+import autonomy.io.RobotIO;
+import autonomy.io.RosRobotIO;
+import autonomy.io.SessionRecorder;
+import autonomy.safety.CollisionDetector;
+import autonomy.safety.SafeRobotIO;
+import autonomy.sim.SimRobotIO;
+import autonomy.sim.SimWorld;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -23,7 +23,7 @@ import javax.swing.*;
  * Live top-down lidar view with collision zones, and the program that records sessions.
  * <p>
  * Shows each scan as points around the robot, the nearest return, and the four
- * {@link examples.robot.CollisionDetector} zones colored by level. Runs in one of three modes:
+ * {@link autonomy.safety.CollisionDetector} zones colored by level. Runs in one of three modes:
  * <ul>
  * <li>REAL: {@code [endpoint] [scanTopic]} or {@code --real}; never publishes to the robot.</li>
  * <li>SIM: {@code --sim}; also opens {@link SimViewer} for driving with the arrow keys.</li>

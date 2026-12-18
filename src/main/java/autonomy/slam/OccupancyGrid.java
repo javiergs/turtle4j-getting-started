@@ -1,5 +1,6 @@
-package examples.robot;
+package autonomy.slam;
 
+import autonomy.io.RobotIO;
 import java.util.Arrays;
 
 /**

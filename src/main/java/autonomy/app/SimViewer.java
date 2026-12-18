@@ -1,10 +1,10 @@
-package examples;
+package autonomy.app;
 
-import examples.robot.CollisionDetector;
-import examples.robot.RobotIO;
-import examples.robot.SafeRobotIO;
-import examples.robot.SimRobotIO;
-import examples.robot.SimWorld;
+import autonomy.io.RobotIO;
+import autonomy.safety.CollisionDetector;
+import autonomy.safety.SafeRobotIO;
+import autonomy.sim.SimRobotIO;
+import autonomy.sim.SimWorld;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -19,7 +19,7 @@ import javax.swing.*;
  * state.
  * <p>
  * Run on its own it starts a simulator and drives it with the arrow keys through
- * {@link examples.robot.SafeRobotIO} ({@code --unsafe} disables the filter). Other programs reuse
+ * {@link autonomy.safety.SafeRobotIO} ({@code --unsafe} disables the filter). Other programs reuse
  * {@link #open(SimRobotIO, RobotIO, Runnable)} as a second window.
  */
 public final class SimViewer {

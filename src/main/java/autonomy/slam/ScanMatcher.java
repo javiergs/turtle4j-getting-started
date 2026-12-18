@@ -1,5 +1,6 @@
-package examples.robot;
+package autonomy.slam;
 
+import autonomy.io.RobotIO;
 /**
  * Aligns a scan against an occupancy grid to correct an odometry pose guess.
  * <p>
