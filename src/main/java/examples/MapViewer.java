@@ -49,7 +49,7 @@ public final class MapViewer {
         boolean filtered = !o.unsafe && o.mode != LiveScan.Mode.REPLAY;
         RobotIO driver = filtered ? new SafeRobotIO(base, new CollisionDetector(zones)) : base;
 
-        OccupancyGrid grid = new OccupancyGrid(RESOLUTION, MAP_SIZE, SimRobotIO.SELF_FILTER_RANGE);
+        OccupancyGrid grid = new OccupancyGrid(RESOLUTION, MAP_SIZE, SimRobotIO.ROBOT_RADIUS);
         SlamMapper mapper = new SlamMapper(grid, zones.lidarOffsetRad(), !o.noMatch);
         double linear = sim != null ? SIM_LINEAR : REAL_LINEAR;
         double angular = sim != null ? SIM_ANGULAR : REAL_ANGULAR;
