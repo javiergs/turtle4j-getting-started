@@ -4,26 +4,68 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Finds exploration frontiers in an occupancy grid, and defines the free / occupied / unknown
+ * thresholds used by exploration and planning.
+ * <p>
+ * A frontier cell is a free cell with an unknown 4-neighbor. Frontier cells are grouped into
+ * 8-connected clusters, small clusters are dropped, and each cluster is represented by its member
+ * cell
+ * closest to the cluster centroid, which is guaranteed to be a known-free cell.
+ */
 public final class FrontierFinder {
+    /**
+     * Log-odds below which a cell counts as free.
+     */
     public static final float FREE_BELOW = -0.5f;
+    /**
+     * Log-odds above which a cell counts as occupied.
+     */
     public static final float OCCUPIED_ABOVE = 0.5f;
 
+    /**
+     * One frontier cluster.
+     *
+     * @param x world x of the representative cell in meters
+     * @param y world y of the representative cell in meters
+     * @param size number of cells in the cluster
+     */
     public record Frontier(double x, double y, int size) { }
 
     private FrontierFinder() { }
 
+    /**
+     * @param logOdds cell value
+     * @return true if the cell is free
+     */
     public static boolean isFree(float logOdds) {
         return logOdds < FREE_BELOW;
     }
 
+    /**
+     * @param logOdds cell value
+     * @return true if the cell is occupied
+     */
     public static boolean isOccupied(float logOdds) {
         return logOdds > OCCUPIED_ABOVE;
     }
 
+    /**
+     * @param logOdds cell value
+     * @return true if the cell is neither free nor occupied
+     */
     public static boolean isUnknown(float logOdds) {
         return !isFree(logOdds) && !isOccupied(logOdds);
     }
 
+    /**
+     * Finds all frontier clusters.
+     *
+     * @param grid grid that defines the geometry
+     * @param cells a {@link OccupancyGrid#snapshot()} of that grid
+     * @param minSize smallest cluster size to keep, in cells
+     * @return clusters in no particular order
+     */
     public static List<Frontier> find(OccupancyGrid grid, float[] cells, int minSize) {
         int w = grid.width();
         int h = grid.height();

@@ -8,13 +8,46 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
+/**
+ * Pure-Java stand-in for the TurtleBot 4, implementing {@link RobotIO} inside a {@link SimWorld}.
+ * <p>
+ * A 50 Hz loop integrates differential-drive motion, blocks motion into walls, publishes drifting
+ * odometry at 25 Hz, and publishes a 720-beam lidar scan at 10 Hz with the real robot's geometry,
+ * 1 cm
+ * range noise and 3% dropouts. The robot stops if no velocity command arrives for 0.5 s. Odometry
+ * starts at (0, 0, 0) and has 1% distance error, 3% turn error and heading drift, so mapping code
+ * sees
+ * realistic drift; {@link #truePose()} gives ground truth for evaluation.
+ */
 public final class SimRobotIO implements RobotIO {
+    /**
+     * TurtleBot 4 footprint radius in meters, used across the project for clearance and self-hit
+     * filtering.
+     */
     public static final double ROBOT_RADIUS = 0.17;
+    /**
+     * Beams per simulated scan, matching the real RPLIDAR.
+     */
     public static final int BEAMS = 720;
+    /**
+     * Angle of beam 0 in radians, copied from the real robot.
+     */
     public static final double ANGLE_MIN = -3.1241393089294434;
+    /**
+     * Angle between beams in radians, copied from the real robot.
+     */
     public static final double ANGLE_INCREMENT = 0.008714509196579456;
+    /**
+     * Shortest valid lidar range in meters.
+     */
     public static final double RANGE_MIN = 0.15;
+    /**
+     * Longest valid lidar range in meters.
+     */
     public static final double RANGE_MAX = 12.0;
+    /**
+     * Frame id written into simulated scans.
+     */
     public static final String FRAME_ID = "rplidar_link";
 
     private static final int TICK_MS = 20;
@@ -28,6 +61,12 @@ public final class SimRobotIO implements RobotIO {
     private static final double ODOM_HEADING_DRIFT_PER_METER = 0.02;
     private static final double ODOM_NOISE = 0.03;
 
+    /**
+     * A simulated scan together with the true pose it was taken from.
+     *
+     * @param scan the scan as published
+     * @param pose ground-truth pose in world coordinates
+     */
     public record PosedScan(Scan scan, Pose pose) { }
 
     private final SimWorld world;
@@ -51,10 +90,21 @@ public final class SimRobotIO implements RobotIO {
     private long ticks;
     private boolean started;
 
+    /**
+     * Creates a simulator with an unseeded random source.
+     *
+     * @param world world to drive in
+     */
     public SimRobotIO(SimWorld world) {
         this(world, new Random());
     }
 
+    /**
+     * Creates a simulator with a given random source, for reproducible runs.
+     *
+     * @param world world to drive in
+     * @param random source of sensor and odometry noise
+     */
     public SimRobotIO(SimWorld world, Random random) {
         this.world = world;
         this.random = random;
@@ -62,6 +112,9 @@ public final class SimRobotIO implements RobotIO {
         this.pose = start;
     }
 
+    /**
+     * Starts the simulation loop. Calling it again has no effect.
+     */
     public synchronized void start() {
         if (started) return;
         started = true;
@@ -78,6 +131,10 @@ public final class SimRobotIO implements RobotIO {
         poseListeners.add(listener);
     }
 
+    /**
+     * Sets the commanded velocity, clamped to the real robot's limits. The command expires after
+     * 0.5 s.
+     */
     @Override
     public void setVelocity(double linear, double angular) {
         cmdLinear = clamp(linear, RosRobotIO.MAX_LINEAR);
@@ -90,23 +147,42 @@ public final class SimRobotIO implements RobotIO {
         return "SIM " + world.name();
     }
 
+    /**
+     * Stops the simulation loop.
+     */
     @Override
     public void close() {
         scheduler.shutdownNow();
     }
 
+    /**
+     * @return the world being simulated
+     */
     public SimWorld world() {
         return world;
     }
 
+    /**
+     * @return ground-truth pose in world coordinates
+     */
     public Pose truePose() {
         return pose;
     }
 
+    /**
+     * @return current drifting odometry pose, in the odometry frame
+     */
     public Pose odomPose() {
         return odom;
     }
 
+    /**
+     * Returns the ground-truth pose expressed in the odometry frame (relative to the start pose),
+     * so it
+     * can be compared directly with odometry and map poses.
+     *
+     * @return ground truth relative to the start pose
+     */
     public Pose trueRelativePose() {
         Pose p = pose;
         double dx = p.x() - start.x();
@@ -116,14 +192,23 @@ public final class SimRobotIO implements RobotIO {
         return new Pose(p.stampMillis(), c * dx - s * dy, s * dx + c * dy, normalize(p.theta() - start.theta()));
     }
 
+    /**
+     * @return the most recent scan with its true pose, or null before the first scan
+     */
     public PosedScan lastScan() {
         return lastScan;
     }
 
+    /**
+     * @return true if the last forward or reverse motion was blocked by a wall
+     */
     public boolean isBumped() {
         return bumped;
     }
 
+    /**
+     * Runs one simulation step and publishes odometry and scans on their schedules.
+     */
     private void tick() {
         try {
             step(TICK_MS / 1000.0);
@@ -135,6 +220,13 @@ public final class SimRobotIO implements RobotIO {
         }
     }
 
+    /**
+     * Advances the true pose by one time step, cancelling translation that would hit a wall, and
+     * feeds the
+     * same motion into the odometry model.
+     *
+     * @param dt step length in seconds
+     */
     private void step(double dt) {
         boolean timedOut = System.nanoTime() - lastCommandNanos > COMMAND_TIMEOUT_NANOS;
         double v = timedOut ? 0.0 : cmdLinear;
@@ -159,6 +251,13 @@ public final class SimRobotIO implements RobotIO {
         integrateOdom(ds, w * dt, now);
     }
 
+    /**
+     * Applies one motion increment to the odometry pose with scale error, noise and heading drift.
+     *
+     * @param ds distance actually travelled in meters
+     * @param dTheta rotation actually turned in radians
+     * @param now timestamp for the new pose
+     */
     private void integrateOdom(double ds, double dTheta, long now) {
         if (ds == 0.0 && dTheta == 0.0) return;
         double dsOdom = ds * ODOM_LINEAR_SCALE * (1.0 + random.nextGaussian() * ODOM_NOISE);
@@ -172,11 +271,17 @@ public final class SimRobotIO implements RobotIO {
                 normalize(o.theta() + dThetaOdom));
     }
 
+    /**
+     * Sends the current odometry pose to pose listeners.
+     */
     private void publishOdom() {
         Pose o = new Pose(System.currentTimeMillis(), odom.x(), odom.y(), odom.theta());
         for (Consumer<Pose> listener : poseListeners) listener.accept(o);
     }
 
+    /**
+     * Ray-casts a noisy scan from the true pose and sends it to scan listeners.
+     */
     private void publishScan() {
         Pose p = pose;
         double[] ranges = new double[BEAMS];

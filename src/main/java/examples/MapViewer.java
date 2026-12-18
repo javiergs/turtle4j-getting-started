@@ -24,6 +24,24 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.*;
 
+/**
+ * Live occupancy-grid mapping, scan-matching SLAM and autonomous exploration in one window.
+ * <p>
+ * Odometry and scans from the selected source feed a {@link examples.robot.SlamMapper}, which
+ * builds a
+ * 40 x 40 m map at 5 cm resolution. The map is anchored at the first odometry pose. The view draws
+ * the
+ * map, the raw odometry trail (blue), the scan-matched trail (purple) and, in SIM, ground truth
+ * (green)
+ * with the error of each estimate.
+ * <p>
+ * Usage: {@code --sim}, {@code --real [endpoint]} or {@code --replay <session> [--speed x]
+ * [--loop]},
+ * plus optional {@code --no-match} (odometry only), {@code --lidar-offset <deg>}, {@code --cmd
+ * <topic>}
+ * and {@code --unsafe}. Keys: arrows drive, space stops, C clears the map, E starts or stops
+ * {@link examples.robot.Explorer} (SIM and REAL with the safety filter only).
+ */
 public final class MapViewer {
     private static final double RESOLUTION = 0.05;
     private static final double MAP_SIZE = 40.0;
@@ -36,6 +54,13 @@ public final class MapViewer {
 
     private MapViewer() { }
 
+    /**
+     * Wires the robot source, mapper, explorer and window together, and blocks until the window is
+     * closed.
+     *
+     * @param args command-line options described in the class documentation
+     * @throws Exception if the robot or replay cannot be opened
+     */
     public static void main(String[] args) throws Exception {
         Options o = Options.parse(args);
 
@@ -116,6 +141,9 @@ public final class MapViewer {
         closed.await();
     }
 
+    /**
+     * Renders the map, trails, robot poses, exploration overlay and status lines.
+     */
     private static final class MapPanel extends JPanel {
         private static final Color ODOM = new Color(40, 90, 200);
         private static final Color MAP = new Color(150, 50, 190);
@@ -145,24 +173,40 @@ public final class MapViewer {
             setBackground(new Color(205, 205, 205));
         }
 
+        /**
+         * Appends a raw odometry pose to the blue trail.
+         */
         synchronized void addOdomTrail(RobotIO.Pose pose) {
             addIfMoved(odomTrail, pose);
         }
 
+        /**
+         * Appends a ground-truth pose to the green trail.
+         */
         synchronized void addTrueTrail(RobotIO.Pose pose) {
             addIfMoved(trueTrail, pose);
         }
 
+        /**
+         * Appends a scan-matched pose to the purple trail.
+         */
         synchronized void addMapTrail(RobotIO.Pose pose) {
             addIfMoved(mapTrail, pose);
         }
 
+        /**
+         * Empties all trails.
+         */
         synchronized void clearTrails() {
             odomTrail.clear();
             mapTrail.clear();
             trueTrail.clear();
         }
 
+        /**
+         * Appends a pose if it is at least 3 cm from the last one, otherwise replaces the last
+         * one.
+         */
         private static void addIfMoved(List<RobotIO.Pose> trail, RobotIO.Pose pose) {
             if (trail.isEmpty() || trail.get(trail.size() - 1).distanceTo(pose) >= TRAIL_STEP) trail.add(pose);
             else trail.set(trail.size() - 1, pose);
@@ -229,6 +273,9 @@ public final class MapViewer {
             }
         }
 
+        /**
+         * Draws frontiers, the planned path and the current target.
+         */
         private void drawExploration(Graphics2D g, Projector p) {
             g.setColor(FRONTIER);
             for (FrontierFinder.Frontier f : explorer.frontiers()) {
@@ -255,16 +302,26 @@ public final class MapViewer {
             }
         }
 
+        /**
+         * Returns the newest pose of a non-empty trail.
+         */
         private static RobotIO.Pose last(List<RobotIO.Pose> trail) {
             return trail.get(trail.size() - 1);
         }
 
+        /**
+         * Formats the position and heading error of an estimate against ground truth.
+         */
         private static String error(RobotIO.Pose estimate, RobotIO.Pose truth) {
             double heading = Math.toDegrees(Math.atan2(Math.sin(estimate.theta() - truth.theta()),
                     Math.cos(estimate.theta() - truth.theta())));
             return String.format("%.2f m %+.1f°", estimate.distanceTo(truth), heading);
         }
 
+        /**
+         * Copies the grid into the backing image as grayscale: white free, black occupied, gray
+         * unknown.
+         */
         private void renderGrid() {
             float[] cells = grid.snapshot();
             int w = grid.width();
@@ -278,6 +335,9 @@ public final class MapViewer {
             }
         }
 
+        /**
+         * Draws a trail as a polyline.
+         */
         private static void drawTrail(Graphics2D g, Projector p, List<RobotIO.Pose> trail, Color color) {
             if (trail.size() < 2) return;
             Path2D.Double path = new Path2D.Double();
@@ -289,6 +349,9 @@ public final class MapViewer {
             g.setStroke(new BasicStroke(1f));
         }
 
+        /**
+         * Draws the robot footprint with a heading line.
+         */
         private static void drawRobot(Graphics2D g, Projector p, RobotIO.Pose pose, Color color, boolean filled) {
             double r = SimRobotIO.ROBOT_RADIUS * p.pxPerMeter();
             double cx = p.x(pose.x());
@@ -304,6 +367,9 @@ public final class MapViewer {
         }
     }
 
+    /**
+     * Maps world meters to panel pixels for the map image, with y pointing up.
+     */
     private record Projector(OccupancyGrid grid, int left, int top, double cellPx) {
         double pxPerMeter() {
             return cellPx / grid.resolution();
@@ -318,6 +384,9 @@ public final class MapViewer {
         }
     }
 
+    /**
+     * Command-line options for MapViewer.
+     */
     private static final class Options {
         LiveScan.Mode mode;
         String endpoint = "ws://192.168.185.3:9090";
@@ -329,6 +398,13 @@ public final class MapViewer {
         boolean noMatch;
         boolean unsafe;
 
+        /**
+         * Parses the arguments; exactly one mode is required.
+         *
+         * @param args command-line arguments
+         * @return parsed options
+         * @throws IllegalArgumentException on invalid input
+         */
         static Options parse(String[] args) {
             Options o = new Options();
             boolean sim = false;
@@ -361,6 +437,9 @@ public final class MapViewer {
             return o;
         }
 
+        /**
+         * Returns the value following a flag, or fails if it is missing.
+         */
         private static String value(String[] args, int index, String flag) {
             if (index >= args.length) throw new IllegalArgumentException(flag + " needs a value");
             return args[index];

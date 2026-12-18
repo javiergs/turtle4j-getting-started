@@ -14,13 +14,30 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import javax.swing.*;
 
+/**
+ * Top-down view of the simulated world: walls, the true robot pose, its lidar points and bump
+ * state.
+ * <p>
+ * Run on its own it starts a simulator and drives it with the arrow keys through
+ * {@link examples.robot.SafeRobotIO} ({@code --unsafe} disables the filter). Other programs reuse
+ * {@link #open(SimRobotIO, RobotIO, Runnable)} as a second window.
+ */
 public final class SimViewer {
     private static final double DRIVE_LINEAR = 0.25;
     private static final double DRIVE_ANGULAR = 0.8;
+    /**
+     * Badge color for SIM mode.
+     */
     static final Color SIM_COLOR = new Color(30, 150, 70);
 
     private SimViewer() { }
 
+    /**
+     * Starts the default room simulation and the world window, and blocks until it is closed.
+     *
+     * @param args {@code --unsafe} to drive without the collision filter
+     * @throws Exception if the window cannot be created
+     */
     public static void main(String[] args) throws Exception {
         boolean unsafe = List.of(args).contains("--unsafe");
         SimRobotIO sim = new SimRobotIO(SimWorld.defaultRoom());
@@ -36,6 +53,14 @@ public final class SimViewer {
         closed.await();
     }
 
+    /**
+     * Opens a world window for a running simulator.
+     *
+     * @param sim simulator to draw
+     * @param driver robot to drive with the arrow keys, or null for a view-only window
+     * @param onClose called when the window closes
+     * @return the visible frame
+     */
     public static JFrame open(SimRobotIO sim, RobotIO driver, Runnable onClose) {
         String hint = driver != null ? "arrow keys drive" : "view only";
         JFrame frame = new JFrame("SIM — world view (" + sim.world().name() + ", " + hint + ")");
@@ -68,6 +93,15 @@ public final class SimViewer {
         return frame;
     }
 
+    /**
+     * Draws a rounded, colored label such as the mode badge, right-aligned at a point.
+     *
+     * @param g graphics to draw on
+     * @param label text
+     * @param color background color
+     * @param rightX right edge in pixels
+     * @param topY top edge in pixels
+     */
     static void drawBadge(Graphics2D g, String label, Color color, int rightX, int topY) {
         Font old = g.getFont();
         g.setFont(old.deriveFont(Font.BOLD, 14f));
@@ -81,6 +115,9 @@ public final class SimViewer {
         g.setFont(old);
     }
 
+    /**
+     * Paints the world, robot, scan points and status for one simulator.
+     */
     private static final class WorldPanel extends JPanel {
         private static final int MARGIN = 50;
         private final SimRobotIO robot;
@@ -172,6 +209,9 @@ public final class SimViewer {
         }
     }
 
+    /**
+     * Maps world meters to panel pixels, with y pointing up.
+     */
     private record Projector(Rectangle2D.Double b, double scale, double ox, double oy) {
         int x(double wx) {
             return (int) Math.round(ox + (wx - b.getMinX()) * scale);

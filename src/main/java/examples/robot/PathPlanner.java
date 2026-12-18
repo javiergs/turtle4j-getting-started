@@ -8,6 +8,19 @@ import java.util.Collections;
 import java.util.List;
 import java.util.PriorityQueue;
 
+/**
+ * A* path planner on an occupancy-grid snapshot.
+ * <p>
+ * Search is 8-connected over free cells. Cells within a hard radius of an occupied cell are
+ * blocked and
+ * cells within a soft radius cost extra, which keeps paths away from walls. Unknown cells are not
+ * traversable. Cells right around the start are allowed even if inflated, so the robot can leave a
+ * tight spot, and a goal that is not traversable is moved to the nearest traversable cell. The
+ * result
+ * is shortened with line-of-sight smoothing.
+ * <p>
+ * An instance is tied to one snapshot; create a new one when the map changes.
+ */
 public final class PathPlanner {
     private static final double SQRT2 = Math.sqrt(2.0);
     private static final double SOFT_PENALTY = 4.0;
@@ -22,6 +35,14 @@ public final class PathPlanner {
     private final int softCells;
     private final int[] obstacleDistance;
 
+    /**
+     * Precomputes obstacle distances for a snapshot.
+     *
+     * @param grid grid that defines the geometry
+     * @param cells a {@link OccupancyGrid#snapshot()} of that grid
+     * @param hardRadius distance from obstacles in meters that is never entered
+     * @param softRadius distance from obstacles in meters that is penalized
+     */
     public PathPlanner(OccupancyGrid grid, float[] cells, double hardRadius, double softRadius) {
         this.grid = grid;
         this.cells = cells;
@@ -32,6 +53,15 @@ public final class PathPlanner {
         this.obstacleDistance = distanceToObstacles(softCells + 1);
     }
 
+    /**
+     * Plans a path between two world positions.
+     *
+     * @param sx start x in meters
+     * @param sy start y in meters
+     * @param gx goal x in meters
+     * @param gy goal y in meters
+     * @return smoothed waypoints from start to goal, or an empty list if no path exists
+     */
     public List<Point2D.Double> plan(double sx, double sy, double gx, double gy) {
         int start = index(grid.cellX(sx), grid.cellY(sy));
         int goal = index(grid.cellX(gx), grid.cellY(gy));
@@ -80,22 +110,36 @@ public final class PathPlanner {
         return List.of();
     }
 
+    /**
+     * @param i cell index
+     * @return true if the cell is free and outside the hard radius
+     */
     public boolean traversable(int i) {
         return FrontierFinder.isFree(cells[i]) && obstacleDistance[i] > hardCells;
     }
 
+    /**
+     * Extra cost for a cell inside the soft radius, growing toward the obstacle.
+     */
     private double penalty(int i) {
         int d = obstacleDistance[i];
         if (d > softCells) return 0;
         return SOFT_PENALTY * (softCells - d + 1) / (double) (softCells - hardCells + 1);
     }
 
+    /**
+     * Octile distance from a cell to the goal, admissible for 8-connected moves.
+     */
     private double heuristic(int i, int goalX, int goalY) {
         int dx = Math.abs(i % width - goalX);
         int dy = Math.abs(i / width - goalY);
         return Math.max(dx, dy) + (SQRT2 - 1) * Math.min(dx, dy);
     }
 
+    /**
+     * Returns the goal itself if traversable, else the closest traversable cell within 12 cells,
+     * or -1.
+     */
     private int nearestTraversable(int goal) {
         if (traversable(goal)) return goal;
         int gx = goal % width;
@@ -116,6 +160,9 @@ public final class PathPlanner {
         return best;
     }
 
+    /**
+     * Follows parent links back from the goal and returns the cells in start-to-goal order.
+     */
     private List<Integer> reconstruct(int[] parent, int goal) {
         List<Integer> path = new ArrayList<>();
         for (int i = goal; i >= 0; i = parent[i]) path.add(i);
@@ -123,6 +170,10 @@ public final class PathPlanner {
         return path;
     }
 
+    /**
+     * Drops waypoints that can be skipped with a clear straight line and converts cells to world
+     * points.
+     */
     private List<Point2D.Double> smooth(List<Integer> path) {
         List<Point2D.Double> out = new ArrayList<>();
         if (path.isEmpty()) return out;
@@ -138,6 +189,9 @@ public final class PathPlanner {
         return out;
     }
 
+    /**
+     * Tells whether the straight line between two cells stays traversable and away from walls.
+     */
     private boolean lineClear(int a, int b) {
         int x0 = a % width;
         int y0 = a / width;
@@ -153,6 +207,11 @@ public final class PathPlanner {
         return true;
     }
 
+    /**
+     * Breadth-first distance in cells from every cell to the nearest occupied cell, computed only
+     * up to
+     * {@code limit}; farther cells keep {@code Integer.MAX_VALUE}.
+     */
     private int[] distanceToObstacles(int limit) {
         int[] distance = new int[cells.length];
         Arrays.fill(distance, Integer.MAX_VALUE);
@@ -181,11 +240,17 @@ public final class PathPlanner {
         return distance;
     }
 
+    /**
+     * Converts a column and row to a cell index, or -1 if outside the grid.
+     */
     private int index(int x, int y) {
         if (x < 0 || y < 0 || x >= width || y >= height) return -1;
         return y * width + x;
     }
 
+    /**
+     * Returns the world position of a cell center.
+     */
     private Point2D.Double point(int i) {
         return new Point2D.Double(grid.worldX(i % width), grid.worldY(i / width));
     }

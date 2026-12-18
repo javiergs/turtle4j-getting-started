@@ -11,6 +11,12 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
+/**
+ * {@link RobotIO} that plays back a session written by {@link SessionRecorder}.
+ * Messages are delivered on a daemon thread with their original spacing, scaled by a speed factor.
+ * {@code /scan} lines go to scan listeners and {@code /odom} lines to pose listeners. Velocity
+ * commands are ignored.
+ */
 public final class ReplayRobotIO implements RobotIO {
     private final Path file;
     private final double speed;
@@ -22,6 +28,15 @@ public final class ReplayRobotIO implements RobotIO {
     private volatile boolean running = true;
     private volatile boolean warnedVelocity;
 
+    /**
+     * Prepares a replay. Call {@link #start()} after registering listeners.
+     *
+     * @param path a session folder or a {@code session.jsonl} file
+     * @param speed playback speed factor, 2 plays twice as fast
+     * @param loop true to restart from the beginning when the file ends
+     * @throws IOException if no recording exists at {@code path}
+     * @throws IllegalArgumentException if {@code speed} is not positive
+     */
     public ReplayRobotIO(Path path, double speed, boolean loop) throws IOException {
         this.file = Files.isDirectory(path) ? path.resolve(SessionRecorder.FILE_NAME) : path;
         if (!Files.isRegularFile(file)) {
@@ -34,6 +49,9 @@ public final class ReplayRobotIO implements RobotIO {
         this.player.setDaemon(true);
     }
 
+    /**
+     * Starts playback on the background thread.
+     */
     public void start() {
         player.start();
     }
@@ -48,6 +66,9 @@ public final class ReplayRobotIO implements RobotIO {
         poseListeners.add(listener);
     }
 
+    /**
+     * Ignores the command and prints a one-time notice for non-zero commands.
+     */
     @Override
     public void setVelocity(double linear, double angular) {
         if (!warnedVelocity && (linear != 0.0 || angular != 0.0)) {
@@ -63,12 +84,18 @@ public final class ReplayRobotIO implements RobotIO {
                 + (speed != 1.0 ? " x" + speed : "");
     }
 
+    /**
+     * Stops playback.
+     */
     @Override
     public void close() {
         running = false;
         player.interrupt();
     }
 
+    /**
+     * Plays the file once, or repeatedly when looping, until closed.
+     */
     private void play() {
         try {
             do {
@@ -81,6 +108,10 @@ public final class ReplayRobotIO implements RobotIO {
         }
     }
 
+    /**
+     * Reads the file line by line, sleeping until each message is due, and dispatches it by topic.
+     * Unreadable lines are skipped.
+     */
     private void playOnce() throws IOException, InterruptedException {
         long firstRecorded = -1;
         long startWall = System.nanoTime();

@@ -61,6 +61,10 @@ It is also available as a [standalone Java 21 executable (v0.1.0)](https://githu
 
 **Current status.** The standalone v0.1.0 JAR ran directly on a physical TurtleBot 4 Raspberry Pi (ARM64 `aarch64`, Ubuntu 24.04.4 LTS, OpenJDK 21, ROS 2 Jazzy). It forwarded `/battery_state` (`sensor_msgs/msg/BatteryState`) through local rosbridge to a remote MQTT subscriber. Odometry, LiDAR, and IMU forwarding remain unvalidated. Use only `ros_to_mqtt` mappings on physical robots. Physical-robot `mqtt_to_ros` mappings are prohibited. The v0.1.0 command path is limited to simulated Turtlesim.
 
+## Final project: TurtleBot 4 lidar autonomy
+
+Recording and replay, a Java simulator, collision avoidance, scan-matching SLAM and frontier exploration for the TurtleBot 4. **[Project overview](docs/final-project/README.md)**
+
 ## Additional resources
 
 - [Physical TurtleBot 4 setup](docs/turtlebot4-setup.md)

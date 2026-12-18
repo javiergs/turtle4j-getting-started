@@ -17,6 +17,15 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import javax.swing.*;
 
+/**
+ * Arrow-key driving for the simulator or the real robot, through the collision filter.
+ * <p>
+ * Usage: {@code --sim} or {@code --real [endpoint]}, plus optional {@code --scan <topic>},
+ * {@code --cmd <topic>}, {@code --lidar-offset <deg>} and {@code --unsafe} (disables
+ * {@link examples.robot.SafeRobotIO}). The window shows the zone levels and the requested versus
+ * sent
+ * velocity. Speeds are 0.25 m/s and 0.8 rad/s in SIM, 0.10 m/s and 0.5 rad/s on the real robot.
+ */
 public final class DriveRobot {
     private static final double SIM_LINEAR = 0.25;
     private static final double SIM_ANGULAR = 0.8;
@@ -25,6 +34,12 @@ public final class DriveRobot {
 
     private DriveRobot() { }
 
+    /**
+     * Opens the robot and the drive window, and blocks until the window is closed.
+     *
+     * @param args command-line options described in the class documentation
+     * @throws Exception if the robot cannot be opened
+     */
     public static void main(String[] args) throws Exception {
         Options o = Options.parse(args);
 
@@ -50,6 +65,16 @@ public final class DriveRobot {
         closed.await();
     }
 
+    /**
+     * Opens a drive window with key bindings for a robot.
+     *
+     * @param mode mode shown in the title and badge
+     * @param driver robot to command
+     * @param linear speed for the up and down keys, m/s
+     * @param angular turn rate for the left and right keys, rad/s
+     * @param onClose called after the window closes and the robot has been stopped
+     * @return the visible frame
+     */
     static JFrame openDrivePanel(LiveScan.Mode mode, RobotIO driver,
                                  double linear, double angular, Runnable onClose) {
         JFrame frame = new JFrame(mode + " — Drive (" + driver.describe() + ")");
@@ -65,12 +90,31 @@ public final class DriveRobot {
         return frame;
     }
 
+    /**
+     * Reusable arrow-key teleoperation shared by DriveRobot, {@link SimViewer} and {@link
+     * MapViewer}.
+     * <p>
+     * Tracks which arrow keys are held and sends a velocity every 50 ms while any are held, then a
+     * single
+     * stop when they are released. Space releases all keys. Losing window focus releases all keys,
+     * and
+     * closing the window stops the robot.
+     */
     static final class DriveKeys {
         private final Set<String> held = new HashSet<>();
         private final RobotIO driver;
         private final Timer timer;
         private boolean wasMoving;
 
+        /**
+         * Installs the key bindings on a component.
+         *
+         * @param target component whose window receives the keys
+         * @param driver robot to command
+         * @param linear speed for up and down, m/s
+         * @param angular turn rate for left and right, rad/s
+         * @param afterTick called after every 50 ms tick, for example to repaint
+         */
         DriveKeys(JComponent target, RobotIO driver, double linear, double angular, Runnable afterTick) {
             this.driver = driver;
             InputMap input = target.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -99,6 +143,12 @@ public final class DriveRobot {
             });
         }
 
+        /**
+         * Hooks focus loss and window close to release keys and stop the robot.
+         *
+         * @param window window to watch
+         * @param onClose called after the robot has been stopped on close
+         */
         void attach(Window window, Runnable onClose) {
             window.addWindowListener(new WindowAdapter() {
                 @Override public void windowDeactivated(WindowEvent event) {
@@ -117,10 +167,16 @@ public final class DriveRobot {
             });
         }
 
+        /**
+         * Starts sending commands.
+         */
         void start() {
             timer.start();
         }
 
+        /**
+         * Wraps a runnable as a Swing action.
+         */
         private static AbstractAction action(Runnable body) {
             return new AbstractAction() {
                 @Override public void actionPerformed(ActionEvent event) {
@@ -130,6 +186,9 @@ public final class DriveRobot {
         }
     }
 
+    /**
+     * Shows the mode, collision zones and the last filtered command.
+     */
     private static final class DrivePanel extends JPanel {
         private final LiveScan.Mode mode;
         private final RobotIO driver;
@@ -177,6 +236,9 @@ public final class DriveRobot {
         }
     }
 
+    /**
+     * Command-line options for DriveRobot.
+     */
     private static final class Options {
         LiveScan.Mode mode;
         String endpoint = "ws://192.168.185.3:9090";
@@ -185,6 +247,13 @@ public final class DriveRobot {
         double lidarOffset;
         boolean unsafe;
 
+        /**
+         * Parses the arguments; exactly one of {@code --sim} and {@code --real} is required.
+         *
+         * @param args command-line arguments
+         * @return parsed options
+         * @throws IllegalArgumentException on invalid input
+         */
         static Options parse(String[] args) {
             Options o = new Options();
             boolean sim = false;
@@ -211,6 +280,9 @@ public final class DriveRobot {
             return o;
         }
 
+        /**
+         * Returns the value following a flag, or fails if it is missing.
+         */
         private static String value(String[] args, int index, String flag) {
             if (index >= args.length) throw new IllegalArgumentException(flag + " needs a value");
             return args[index];

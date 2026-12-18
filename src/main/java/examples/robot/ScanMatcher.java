@@ -1,5 +1,17 @@
 package examples.robot;
 
+/**
+ * Aligns a scan against an occupancy grid to correct an odometry pose guess.
+ * <p>
+ * Scan endpoints are scored by how well they land on occupied cells of a slightly blurred copy of
+ * the
+ * map, sampled bilinearly. Starting at the guess, a hill climb tries steps in x, y and heading and
+ * keeps any improvement; step sizes start at 10 cm and 4 degrees and are halved four times. A
+ * result
+ * that moves more than 25 cm or 10 degrees from the guess, or a scan with fewer than 40 usable
+ * beams,
+ * is rejected.
+ */
 public final class ScanMatcher {
     private static final double START_LINEAR = 0.10;
     private static final double START_ANGULAR = Math.toRadians(4.0);
@@ -10,18 +22,40 @@ public final class ScanMatcher {
     private static final double MAX_TURN = Math.toRadians(10.0);
     private static final int MIN_BEAMS = 40;
 
+    /**
+     * Outcome of {@link #match(OccupancyGrid, RobotIO.Scan, RobotIO.Pose)}.
+     *
+     * @param pose matched pose if accepted, otherwise the guess
+     * @param score map score of the best pose found
+     * @param guessScore map score of the guess
+     * @param beams number of beams used
+     * @param accepted true if the correction passed the sanity limits
+     */
     public record Result(RobotIO.Pose pose, double score, double guessScore, int beams, boolean accepted) { }
 
     private final double lidarOffsetRad;
     private final double ignoreBelow;
     private final int beamStride;
 
+    /**
+     * @param lidarOffsetRad rotation from lidar angle 0 to robot forward, in radians
+     * @param ignoreBelow beams shorter than this, in meters, are skipped
+     * @param beamStride use every n-th beam, at least 1
+     */
     public ScanMatcher(double lidarOffsetRad, double ignoreBelow, int beamStride) {
         this.lidarOffsetRad = lidarOffsetRad;
         this.ignoreBelow = ignoreBelow;
         this.beamStride = Math.max(1, beamStride);
     }
 
+    /**
+     * Finds the pose near {@code guess} where the scan best fits the map.
+     *
+     * @param grid map built so far
+     * @param scan the new scan
+     * @param guess predicted robot pose in map coordinates
+     * @return the match result
+     */
     public Result match(OccupancyGrid grid, RobotIO.Scan scan, RobotIO.Pose guess) {
         double[] lx = new double[scan.ranges().length];
         double[] ly = new double[lx.length];
@@ -74,6 +108,11 @@ public final class ScanMatcher {
         return new Result(accepted ? result : guess, best, guessScore, n, accepted);
     }
 
+    /**
+     * Immutable scoring copy of the map: occupancy scaled to [0, 1] and spread to neighboring
+     * cells, which
+     * widens the basin the hill climb can converge from.
+     */
     private static final class Field {
         private final float[] values;
         private final int width;
@@ -108,6 +147,9 @@ public final class ScanMatcher {
             }
         }
 
+        /**
+         * Tells whether any of the 8 neighbors of cell {@code i} is occupied.
+         */
         private boolean hasOccupiedNeighbor(float[] occupancy, int i) {
             return occupancy[i - 1] > 0 || occupancy[i + 1] > 0
                     || occupancy[i - width] > 0 || occupancy[i + width] > 0
@@ -115,6 +157,17 @@ public final class ScanMatcher {
                     || occupancy[i + width - 1] > 0 || occupancy[i + width + 1] > 0;
         }
 
+        /**
+         * Sums the field value under every scan point transformed by a candidate pose.
+         *
+         * @param lx point x coordinates in the robot frame
+         * @param ly point y coordinates in the robot frame
+         * @param n number of points
+         * @param x candidate x
+         * @param y candidate y
+         * @param theta candidate heading
+         * @return total score, higher is better
+         */
         double score(double[] lx, double[] ly, int n, double x, double y, double theta) {
             double c = Math.cos(theta);
             double s = Math.sin(theta);
@@ -125,6 +178,9 @@ public final class ScanMatcher {
             return total;
         }
 
+        /**
+         * Bilinearly interpolates the field at a world position; 0 outside the map.
+         */
         private double sample(double wx, double wy) {
             double gx = (wx - originX) / resolution - 0.5;
             double gy = (wy - originY) / resolution - 0.5;

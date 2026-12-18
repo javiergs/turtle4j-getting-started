@@ -9,7 +9,27 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Autonomous frontier exploration.
+ * <p>
+ * A 10 Hz loop on its own thread reads the map pose from a {@link SlamMapper} and repeats:
+ * find frontiers with {@link FrontierFinder}, skip ones next to the robot or blacklisted, sort the
+ * rest
+ * by distance (with a small bonus for size), and plan with {@link PathPlanner} to the first
+ * reachable
+ * one. The path is followed with pure pursuit, turning in place when the heading error is large.
+ * Plans are refreshed every 3 s as the map grows. A target that stays blocked by FRONT STOP for 2
+ * s, or
+ * that shows no progress for 12 s, is blacklisted and the robot backs up briefly. Exploration ends
+ * ({@link State#DONE}) after three plans in a row find no frontiers.
+ * <p>
+ * Commands go to the given driver, which should be a {@link SafeRobotIO}.
+ */
 public final class Explorer {
+    /**
+     * Exploration state: IDLE (not running), PLANNING, FOLLOWING a path, or DONE (nothing left to
+     * explore).
+     */
     public enum State { IDLE, PLANNING, FOLLOWING, DONE }
 
     private static final int TICK_MS = 100;
@@ -54,6 +74,13 @@ public final class Explorer {
     private long startedAt;
     private long finishedAt;
 
+    /**
+     * @param driver robot to command, normally a {@link SafeRobotIO}
+     * @param mapper source of the map pose
+     * @param grid map to explore
+     * @param maxLinear cruising speed in m/s
+     * @param maxAngular highest turn rate in rad/s
+     */
     public Explorer(RobotIO driver, SlamMapper mapper, OccupancyGrid grid, double maxLinear, double maxAngular) {
         this.driver = driver;
         this.mapper = mapper;
@@ -62,6 +89,9 @@ public final class Explorer {
         this.maxAngular = maxAngular;
     }
 
+    /**
+     * Clears the blacklist and starts the exploration loop. No effect if already running.
+     */
     public synchronized void start() {
         if (task != null) return;
         blacklist.clear();
@@ -75,6 +105,9 @@ public final class Explorer {
         task = scheduler.scheduleAtFixedRate(this::tick, 0, TICK_MS, TimeUnit.MILLISECONDS);
     }
 
+    /**
+     * Stops the loop and the robot. A finished run keeps the DONE state.
+     */
     public synchronized void stop() {
         if (task != null) {
             task.cancel(false);
@@ -85,37 +118,61 @@ public final class Explorer {
         driver.stop();
     }
 
+    /**
+     * @return true while the loop is scheduled
+     */
     public synchronized boolean running() {
         return task != null;
     }
 
+    /**
+     * Stops exploring and shuts down the loop thread.
+     */
     public void close() {
         stop();
         scheduler.shutdownNow();
     }
 
+    /**
+     * @return current state
+     */
     public State state() {
         return state;
     }
 
+    /**
+     * @return waypoints of the current plan in map coordinates, empty if none
+     */
     public List<Point2D.Double> path() {
         return path;
     }
 
+    /**
+     * @return frontiers considered in the last plan, best first
+     */
     public List<FrontierFinder.Frontier> frontiers() {
         return frontiers;
     }
 
+    /**
+     * @return current frontier target, or null
+     */
     public Point2D.Double target() {
         return target;
     }
 
+    /**
+     * @return one-line status with state, elapsed time, frontier count and the latest note
+     */
     public String status() {
         long end = finishedAt > 0 ? finishedAt : System.currentTimeMillis();
         String time = startedAt > 0 ? String.format("  %.0fs", (end - startedAt) / 1000.0) : "";
         return "explore " + state + time + "  frontiers=" + frontiers.size() + (note.isEmpty() ? "" : "  " + note);
     }
 
+    /**
+     * One loop iteration: replan when needed, then follow the path. Errors stop the robot.
+     */
     private void tick() {
         try {
             RobotIO.Pose pose = mapper.mapPose();
@@ -130,6 +187,14 @@ public final class Explorer {
         }
     }
 
+    /**
+     * Selects a frontier and plans a path to it. Turns in place when no frontiers are visible, and
+     * finishes after repeated empty plans.
+     *
+     * @param pose current map pose
+     * @param now current time in milliseconds
+     * @return true if a path is ready to follow
+     */
     private boolean plan(RobotIO.Pose pose, long now) {
         state = State.PLANNING;
         float[] cells = grid.snapshot();
@@ -175,6 +240,12 @@ public final class Explorer {
         return false;
     }
 
+    /**
+     * Pure-pursuit step toward the lookahead point, with goal, progress and blocked checks.
+     *
+     * @param pose current map pose
+     * @param now current time in milliseconds
+     */
     private void follow(RobotIO.Pose pose, long now) {
         List<Point2D.Double> p = path;
         Point2D.Double goal = p.get(p.size() - 1);
@@ -208,6 +279,10 @@ public final class Explorer {
         }
     }
 
+    /**
+     * Returns the first path point at least the lookahead distance away, starting from the nearest
+     * point.
+     */
     private Point2D.Double lookahead(List<Point2D.Double> p, RobotIO.Pose pose) {
         int nearest = 0;
         double nearestDist = Double.MAX_VALUE;
@@ -224,6 +299,9 @@ public final class Explorer {
         return p.get(p.size() - 1);
     }
 
+    /**
+     * Blacklists the current target, drops the path and backs up briefly.
+     */
     private void abandon(String reason) {
         if (target != null) blacklist.add(target);
         note = reason + ", trying another frontier";
@@ -232,6 +310,9 @@ public final class Explorer {
         driver.setVelocity(-maxLinear * 0.5, 0.0);
     }
 
+    /**
+     * Marks exploration DONE, stops the robot and cancels the loop.
+     */
     private void finish(String reason) {
         state = State.DONE;
         note = reason;
@@ -247,6 +328,9 @@ public final class Explorer {
         }
     }
 
+    /**
+     * Tells whether a position is within the blacklist radius of an abandoned target.
+     */
     private boolean blacklisted(double x, double y) {
         for (Point2D.Double b : blacklist) {
             if (b.distance(x, y) < BLACKLIST_RADIUS) return true;

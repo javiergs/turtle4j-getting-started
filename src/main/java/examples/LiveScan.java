@@ -19,7 +19,29 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import javax.swing.*;
 
+/**
+ * Live top-down lidar view with collision zones, and the program that records sessions.
+ * <p>
+ * Shows each scan as points around the robot, the nearest return, and the four
+ * {@link examples.robot.CollisionDetector} zones colored by level. Runs in one of three modes:
+ * <ul>
+ * <li>REAL: {@code [endpoint] [scanTopic]} or {@code --real}; never publishes to the robot.</li>
+ * <li>SIM: {@code --sim}; also opens {@link SimViewer} for driving with the arrow keys.</li>
+ * <li>REPLAY: {@code --replay <session> [--speed x] [--loop]}.</li>
+ * </ul>
+ * {@code --record} saves {@code /scan} and {@code /odom} to {@code
+ * recordings/<timestamp>/session.jsonl}.
+ * {@code --lidar-offset <deg>} rotates lidar angle 0 to robot forward (90 on the TurtleBot 4).
+ */
 public class LiveScan {
+    /**
+     * Parses the options, opens the selected robot source and the window, and blocks until the
+     * window
+     * is closed.
+     *
+     * @param args command-line options described in the class documentation
+     * @throws Exception if the robot or replay cannot be opened
+     */
     public static void main(String[] args) throws Exception {
         Options options = Options.parse(args);
 
@@ -89,11 +111,26 @@ public class LiveScan {
         closed.await();
     }
 
+    /**
+     * Where robot data comes from; each mode has a badge color shown in every window.
+     */
     enum Mode {
+        /**
+         * The physical TurtleBot 4 over rosbridge.
+         */
         REAL(new Color(200, 40, 40)),
+        /**
+         * The in-process Java simulator.
+         */
         SIM(SimViewer.SIM_COLOR),
+        /**
+         * A recorded session file.
+         */
         REPLAY(new Color(40, 90, 200));
 
+        /**
+         * Badge color for this mode.
+         */
         final Color color;
 
         Mode(Color color) {
@@ -101,6 +138,9 @@ public class LiveScan {
         }
     }
 
+    /**
+     * Command-line options for LiveScan.
+     */
     private static final class Options {
         Mode mode = Mode.REAL;
         String endpoint = "ws://localhost:9090";
@@ -111,6 +151,13 @@ public class LiveScan {
         boolean loop;
         boolean record;
 
+        /**
+         * Parses the arguments, rejecting unknown flags and conflicting modes.
+         *
+         * @param args command-line arguments
+         * @return parsed options
+         * @throws IllegalArgumentException on invalid input
+         */
         static Options parse(String[] args) {
             Options o = new Options();
             List<String> positional = new ArrayList<>();
@@ -148,12 +195,18 @@ public class LiveScan {
             return o;
         }
 
+        /**
+         * Returns the value following a flag, or fails if it is missing.
+         */
         private static String requireValue(String[] args, int index, String flag) {
             if (index >= args.length) throw new IllegalArgumentException(flag + " needs a value");
             return args[index];
         }
     }
 
+    /**
+     * Everything the panel needs to draw one scan, built off the event thread.
+     */
     private record Frame(List<Point2D.Double> points,
                          double nearestDist,
                          double nearestAngle,
@@ -161,13 +214,23 @@ public class LiveScan {
                          String source,
                          long recorded,
                          CollisionDetector.Status zones) {
+        /**
+         * @return the frame shown before the first scan arrives
+         */
         static Frame empty() {
             return new Frame(List.of(), Double.POSITIVE_INFINITY, 0.0, "", "waiting for scans…", -1,
                     CollisionDetector.Status.UNKNOWN);
         }
+        /**
+         * @return true if the scan had at least one valid return
+         */
         boolean hasNearest() { return Double.isFinite(nearestDist); }
     }
 
+    /**
+     * Draws the latest {@link Frame}: range rings, zone wedges, points, nearest return and status
+     * text.
+     */
     private static final class ScanPanel extends JPanel {
         private static final double EXTENT = 4.0;
         private final Mode mode;
@@ -181,6 +244,9 @@ public class LiveScan {
             setBackground(Color.WHITE);
         }
 
+        /**
+         * Replaces the displayed frame and schedules a repaint. Call on the event thread.
+         */
         void setFrame(Frame f) {
             this.frame = f;
             repaint();
