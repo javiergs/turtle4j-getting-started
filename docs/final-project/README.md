@@ -6,7 +6,7 @@ This project turns a TurtleBot 4's 2D lidar into a complete autonomy pipeline wr
 
 Everything is written against one interface, `RobotIO`, so the same code runs in three modes: on the real robot (REAL), on a built-in Java simulator with realistic lidar noise and odometry drift (SIM), or on a recorded session (REPLAY). Algorithms are developed and measured in SIM, checked against real recordings in REPLAY, and then run on the robot unchanged.
 
-The source is documented with Javadoc. All project code lives in `src/main/java/autonomy`, separate from the course examples in `examples`. Start with `autonomy/package-info.java` for the overview, then read each class's Javadoc.
+The source is documented with Javadoc. All project code lives in `src/main/java/autonomy`, separate from the course examples in `examples`. Start with `autonomy/package-info.java` for the overview, then read each class's Javadoc. To add features, see [Extending the project](extending.md).
 
 ## Components
 
