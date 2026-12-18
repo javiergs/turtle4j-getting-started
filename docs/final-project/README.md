@@ -42,6 +42,23 @@ MapViewer keys: arrow keys drive, space stops, **C** clears the map, **E** start
 
 Recordings go to `recordings/<yyyy-MM-dd_HHmmss>/session.jsonl`, one `{"t_ms", "topic", "msg"}` object per line. That folder is git-ignored.
 
+## Testing
+
+```bash
+mvn test
+```
+
+There are 30 JUnit tests in `src/test/java/autonomy`, one class per package. They run in about two seconds and need no robot. CI runs them on every pull request.
+
+| Test class | What it checks |
+| --- | --- |
+| `IoTest` | Scan and odometry JSON round trips, invalid beams, record then replay |
+| `SafetyTest` | Zone angles, SAFE/SLOW/STOP thresholds, hysteresis, lidar offset, velocity filtering, stale-scan watchdog |
+| `SlamTest` | Pose algebra, grid updates, scan matching, SLAM vs drifting odometry in a scripted SIM drive, and a real 53 s robot session (`src/test/resources/sessions`) |
+| `ExploreTest` | Frontier detection and A* planning on hand-built maps |
+
+The full exploration loop is not covered, because it runs in real time on its own thread.
+
 ## Results
 
 | Test | Result |
@@ -61,8 +78,7 @@ Recordings go to `recordings/<yyyy-MM-dd_HHmmss>/session.jsonl`, one `{"t_ms", "
 
 1. Use bumper hazards (`/hazard_detection`), battery and dock topics, and read the lidar pose from `/tf_static`.
 2. Save and load maps as PGM + YAML, the format ROS `map_server` uses.
-3. Add regression tests that replay recorded sessions.
-4. Load simulator worlds from files and fit the lidar noise to real recordings.
-5. Add the camera feed and marker-based loop closure.
+3. Load simulator worlds from files and fit the lidar noise to real recordings.
+4. Add the camera feed and marker-based loop closure.
 
 `tb4_samples.txt` contains raw message samples captured from the robot's topics. Use it as a reference.
